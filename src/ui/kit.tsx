@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Unit, type Client } from '../db';
-import { addFiles, alive, canUnit, remove, session } from '../data';
+import { addFiles, alive, canUnit, remove, save, session } from '../data';
 
 // ---------- router por hash ----------
 export function useRoute(): string[] {
@@ -115,10 +115,44 @@ export function UnitSelect({ value, onChange, allowGeneral, required = true }: {
 
 export function ClientSelect({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
   const clients = useClients();
-  return <select value={value || ''} onChange={e => onChange(e.target.value)} name="clientId" id="f-clientId" required>
-    <option value="">Elegir cliente…</option>
-    {clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.ruc ? ' · ' + c.ruc : ''}</option>)}
-  </select>;
+  const [adding, setAdding] = useState(false);
+  return <>
+    <div className="row nowrap">
+      <select className="grow" value={value || ''} onChange={e => e.target.value === '__new' ? setAdding(true) : onChange(e.target.value)} name="clientId" id="f-clientId" required>
+        <option value="">{clients.length ? 'Elegir cliente…' : 'Aún no hay clientes: toca + Nuevo'}</option>
+        {clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.ruc ? ' · ' + c.ruc : ''}</option>)}
+        <option value="__new">+ Agregar cliente nuevo…</option>
+      </select>
+      <button type="button" className="btn small" onClick={() => setAdding(true)} data-testid="new-client">+ Nuevo</button>
+    </div>
+    {adding && <QuickClient onClose={() => setAdding(false)} onSaved={id => { onChange(id); setAdding(false); }} />}
+  </>;
+}
+
+/** Alta rápida de cliente sin salir del formulario. */
+export function QuickClient({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
+  const [f, setF] = useState({ name: '', ruc: '', whatsapp: '', creditDays: '0' });
+  const set = (k: string, v: string) => setF(p => ({ ...p, [k]: v }));
+  return <div className="sheet-bg" onClick={onClose}>
+    <div className="sheet" role="dialog" aria-label="Nuevo cliente" onClick={e => e.stopPropagation()}>
+      <div className="row"><h2>Nuevo cliente</h2><div className="grow" /><button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose}>✕</button></div>
+      <div className="grid">
+        <F label="Nombre o razón social *" wide><input id="qc-name" value={f.name} onChange={e => set('name', e.target.value)} autoFocus /></F>
+        <F label="RUC / DNI"><input id="qc-ruc" inputMode="numeric" value={f.ruc} onChange={e => set('ruc', e.target.value.replace(/\D/g, ''))} maxLength={11} /></F>
+        <F label="WhatsApp"><input id="qc-wa" type="tel" inputMode="tel" placeholder="9XXXXXXXX" value={f.whatsapp} onChange={e => set('whatsapp', e.target.value)} /></F>
+        <F label="Días de crédito"><input id="qc-credit" type="number" inputMode="numeric" value={f.creditDays} onChange={e => set('creditDays', e.target.value)} /></F>
+      </div>
+      <div className="row end">
+        <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+        <button type="button" className="btn primary" data-testid="qc-save" onClick={async () => {
+          if (!f.name.trim()) return toast('Escribe el nombre del cliente', 'bad');
+          if (f.ruc && !/^\d{8}$|^\d{11}$/.test(f.ruc)) return toast('El RUC tiene 11 dígitos (DNI 8)', 'bad');
+          const c = await save('clients', { name: f.name.trim(), ruc: f.ruc, whatsapp: f.whatsapp, creditDays: Number(f.creditDays) || 0 } as any);
+          toast('Cliente agregado'); onSaved(c.id);
+        }}>Guardar cliente</button>
+      </div>
+    </div>
+  </div>;
 }
 
 export function useUnitName() {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Quote } from '../db';
 import { alive, getSetting, save } from '../data';
-import { Badge, Empty, F, Page, Search, UnitSelect, ask, back, go, toast, useClients, useForm, useUnitFilter } from '../ui/kit';
+import { Badge, Empty, F, Page, QuickClient, Search, UnitSelect, ask, back, go, toast, useClients, useForm, useUnitFilter } from '../ui/kit';
 import { addDays, fdate, money, round2, today } from '../logic/format';
 import { calcQuote, nextQuoteNumber, quoteStatus, MODE_LABEL } from '../logic/ops';
 import { quotePdf, DEFAULT_COMPANY, type Company } from '../logic/pdf';
@@ -37,6 +37,7 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
   });
   const { f, set, setF, txt, numb } = form;
   const [ready, setReady] = useState(!id && !dupOf);
+  const [adding, setAdding] = useState(false);
   useEffect(() => {
     (async () => {
       const c: Company = await getSetting('company', DEFAULT_COMPANY);
@@ -70,7 +71,8 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
     }}>
       <h3>Cliente</h3>
       <div className="grid">
-        <F label="Cliente registrado" wide><select value={f.clientId} onChange={e => pickClient(e.target.value)} name="clientId"><option value="">— Cliente nuevo / ocasional —</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></F>
+        <F label="Cliente registrado" wide><div className="row nowrap"><select className="grow" value={f.clientId} onChange={e => pickClient(e.target.value)} name="clientId"><option value="">— Cliente nuevo / ocasional (escribe abajo) —</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><button type="button" className="btn small" onClick={() => setAdding(true)}>+ Nuevo</button></div></F>
+        {adding && <QuickClient onClose={() => setAdding(false)} onSaved={async id => { setAdding(false); const c = await db.clients.get(id); if (c) setF({ ...f, clientId: id, clientName: c.name, clientRuc: c.ruc || '', clientWhatsapp: c.whatsapp || '' }); }} />}
         <F label="Nombre o razón social *"><input {...txt('clientName')} required /></F>
         <F label="RUC"><input {...txt('clientRuc')} inputMode="numeric" /></F>
         <F label="WhatsApp"><input {...txt('clientWhatsapp')} type="tel" placeholder="9XXXXXXXX" /></F>

@@ -162,3 +162,5 @@ textarea { resize: vertical; }
 .prose ul { padding-left: 20px; } .prose li { margin-bottom: 6px; }
 @media (prefers-reduced-motion: no-preference) { .sheet { animation: up .18s ease-out; } @keyframes up { from { transform: translateY(30px); opacity: 0; } } }
 .secret { -webkit-text-security: disc; text-security: disc; }
+.row.nowrap { flex-wrap: nowrap; }
+.row.nowrap .btn { flex: none; }
