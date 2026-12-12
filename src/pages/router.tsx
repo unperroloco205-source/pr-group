@@ -1,0 +1,79 @@
+import type { ReactNode } from 'react';
+import { can } from '../data';
+import type { Perm } from '../db';
+import { Empty, Page } from '../ui/kit';
+import { Dashboard, MoreMenu, OpsMenu } from './home';
+import { ClientForm, Clients, RentalForm, Rentals, TripForm, Trips } from './ops';
+import { DebtDetail, DebtForm, Debts } from './debts';
+import { QuoteForm, QuoteView, Quotes } from './quotes';
+import { DocForm, DocList, ExpenseForm, ExpenseList, Fleet, FuelForm, FuelList, HourForm, HourList, MaintForm, MaintList, PlanForm, UnitDetail, UnitForm } from './fleet';
+import { ChecklistForm, ChecklistList, IncidentForm, IncidentList } from './checklist';
+import { Reports } from './reports';
+import { Backups, Calendar, Help, History, Logout, Notifications, Settings, Trash, UserForm, Users } from './system';
+
+const prefill = () => { try { const p = JSON.parse(sessionStorage.getItem('prefill') || 'null'); sessionStorage.removeItem('prefill'); return p; } catch { return null; } };
+const NEW = ['nuevo', 'nueva'];
+
+/** Pantallas de lista + formulario con la convención  modulo / nuevo / :id */
+function crud(id: string | undefined, sub: string | undefined, List: () => ReactNode, Form: (p: { id?: string; prefill?: any }) => ReactNode) {
+  if (!id) return <List />;
+  if (NEW.includes(id)) return <Form key={'new' + (sub || '')} prefill={sub ? prefill() : undefined} />;
+  return <Form key={id} id={id} />;
+}
+
+const PERM: Record<string, Perm> = {
+  viajes: 'viajes', alquileres: 'alquileres', clientes: 'clientes', cotizaciones: 'cotizaciones', cobranzas: 'cobranzas',
+  gastos: 'gastos', combustible: 'combustible', mantenimiento: 'mantenimiento', planes: 'mantenimiento', horometro: 'horometro',
+  documentos: 'documentos', checklist: 'checklist', incidencias: 'checklist', reportes: 'reportes', usuarios: 'usuarios',
+  configuracion: 'config', papelera: 'config', historial: 'config', copias: 'copias',
+};
+
+export function Router({ route }: { route: string[] }) {
+  const [p, a, b] = route;
+  if (PERM[p] && !can(PERM[p])) return <Page title="Sin acceso"><Empty>Tu usuario no tiene permiso para esta sección. Pide acceso al administrador.</Empty></Page>;
+  switch (p) {
+    case 'inicio': return <Dashboard />;
+    case 'operaciones': return <OpsMenu />;
+    case 'mas': return <MoreMenu />;
+    case 'flota': return <Fleet />;
+    case 'clientes': return crud(a, b, Clients, ClientForm);
+    case 'viajes': return crud(a, b, Trips, TripForm);
+    case 'alquileres': return crud(a, b, Rentals, RentalForm);
+    case 'cotizaciones':
+      if (!a) return <Quotes />;
+      if (NEW.includes(a)) return <QuoteForm key="new" />;
+      if (a === 'editar') return <QuoteForm key={'e' + b} id={b} />;
+      if (a === 'duplicar') return <QuoteForm key={'d' + b} dupOf={b} />;
+      return <QuoteView id={a} />;
+    case 'cobranzas':
+      if (!a) return <Debts />;
+      if (a === 'cliente') return <Debts key={b} clientId={b} />;
+      if (NEW.includes(a)) return <DebtForm />;
+      if (a === 'editar') return <DebtForm id={b} />;
+      return <DebtDetail key={a} id={a} />;
+    case 'unidades':
+      if (!a) return <Fleet />;
+      if (NEW.includes(a)) return can('flota') ? <UnitForm /> : null;
+      if (a === 'editar') return can('flota') ? <UnitForm id={b} /> : null;
+      return <UnitDetail id={a} />;
+    case 'combustible': return crud(a, b, FuelList, FuelForm);
+    case 'mantenimiento': return crud(a, b, MaintList, MaintForm);
+    case 'planes': return crud(a, b, MaintList, PlanForm);
+    case 'horometro': return crud(a, b, HourList, HourForm);
+    case 'gastos': return crud(a, b, ExpenseList, ExpenseForm);
+    case 'documentos': return crud(a, b, DocList, DocForm);
+    case 'checklist': return crud(a, b, ChecklistList, ChecklistForm);
+    case 'incidencias': return crud(a, b, IncidentList, IncidentForm);
+    case 'reportes': return <Reports />;
+    case 'calendario': return <Calendar />;
+    case 'notificaciones': return <Notifications />;
+    case 'usuarios': return crud(a, b, Users, UserForm);
+    case 'configuracion': return <Settings />;
+    case 'copias': return <Backups />;
+    case 'papelera': return <Trash />;
+    case 'historial': return <History />;
+    case 'ayuda': return <Help />;
+    case 'salir': return <Logout />;
+    default: return <Page title="No encontrado"><Empty>Esta página no existe.</Empty></Page>;
+  }
+}

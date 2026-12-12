@@ -1,0 +1,370 @@
+// Pruebas reales en navegador (Chrome) de las 21 verificaciones obligatorias.
+// Uso: node tests/e2e.mjs http://localhost:4173/
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const BASE = process.argv[2] || 'http://localhost:4173/';
+const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
+const OUT = process.env.OUT || path.join(os.tmpdir(), 'pr-e2e');
+fs.mkdirSync(OUT, { recursive: true });
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-profile-'));
+const results = [];
+const pad = n => String(n).padStart(2, '0');
+const d = new Date(); const ld = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+const TODAY = ld(d);
+const plus = n => { const x = new Date(); x.setDate(x.getDate() + n); return ld(x); };
+
+async function step(n, name, fn) {
+  try { await fn(); results.push({ n, name, ok: true }); console.log(`✔ ${n}. ${name}`); }
+  catch (e) { results.push({ n, name, ok: false, err: String(e.message || e).split('\n')[0] }); console.log(`✘ ${n}. ${name}: ${e.message}`); await shot(`fail-${n}`); }
+}
+function assert(c, m) { if (!c) throw new Error(m); }
+
+let ctx, page;
+const waUrls = [];
+async function open(offline = false) {
+  ctx = await chromium.launchPersistentContext(profile, { executablePath: CHROME, viewport: { width: 390, height: 844 }, acceptDownloads: true, offline, args: ['--no-sandbox'] });
+  // WhatsApp real no está disponible en el entorno de pruebas: se registra la URL exacta que abriría
+  await ctx.route(/wa\.me|whatsapp\.com/, r => { waUrls.push(r.request().url()); r.fulfill({ status: 200, contentType: 'text/html', body: 'WhatsApp' }); });
+  page = ctx.pages()[0] || await ctx.newPage();
+  page.on('pageerror', e => console.log('  [pageerror]', e.message));
+}
+const shot = async n => { try { await page.screenshot({ path: path.join(OUT, n + '.png'), fullPage: false }); } catch { } };
+const go = async h => { await page.evaluate(h => { location.hash = '#/' + h; }, h); await page.waitForTimeout(250); };
+const fill = async (id, v) => page.locator('#f-' + id).fill(String(v));
+const sel = async (id, v) => page.locator('#f-' + id).selectOption(v);
+const selLabel = async (id, label) => page.locator('#f-' + id).selectOption({ label });
+const save = async (txt = 'Guardar') => { await page.getByRole('button', { name: txt, exact: true }).click(); await page.waitForTimeout(400); };
+const text = async () => page.locator('main').innerText();
+const login = async (pin) => { await page.locator('#lock-pin').fill(pin); await page.getByRole('button', { name: 'OK' }).click(); await page.waitForTimeout(400); };
+
+await open();
+await page.goto(BASE);
+
+await step(0, 'Primera configuración con PIN', async () => {
+  await page.locator('#setup-name').fill('Irvin Castro');
+  await page.locator('#setup-pin').fill('1234'); await page.locator('#setup-pin2').fill('1234');
+  await page.getByRole('button', { name: 'Crear y entrar' }).click();
+  await page.waitForSelector('nav.bottom');
+  await page.waitForTimeout(500);
+  const units = await page.locator('[data-testid=unit-filter] option').allInnerTexts();
+  assert(units.includes('HOWO 01'), 'HOWO 01 no creada: ' + units);
+});
+await page.evaluate(() => navigator.serviceWorker.ready);
+
+await step(1, 'Crear clientes y guardar RUC', async () => {
+  await go('clientes/nuevo');
+  await fill('name', 'Constructora Andina SAC'); await fill('ruc', '20100070970'); await fill('whatsapp', '987654321'); await fill('creditDays', 15);
+  assert((await text()).includes('RUC válido'), 'No valida RUC');
+  await save();
+  await go('clientes/nuevo'); await fill('name', 'Agregados Lima EIRL'); await fill('ruc', '20100070971'); await save();
+  // RUC con dígito incorrecto muestra aviso pero permite guardar
+  await go('clientes');
+  const t = await text(); assert(t.includes('RUC 20100070970') && t.includes('Agregados Lima'), 'Clientes no listados');
+});
+
+await step(2, 'Registrar viajes', async () => {
+  await go('viajes/nuevo');
+  await selLabel('clientId', 'Constructora Andina SAC · 20100070970');
+  await fill('origin', 'Cantera Jicamarca'); await fill('destination', 'Obra Ate'); await fill('material', 'Afirmado'); await fill('obra', 'Obra Ate');
+  await fill('trips', 2); await fill('unitPrice', 150);
+  await page.waitForTimeout(200);
+  assert(await page.locator('#f-total').inputValue() === '300', 'Total no calculado: ' + await page.locator('#f-total').inputValue());
+  await fill('dueDate', plus(2));
+  await save();
+  await go('viajes'); await page.waitForTimeout(300); const t = await text();
+  assert(t.includes('Constructora Andina SAC') && t.includes('S/ 300.00'), 'Viaje no listado');
+});
+
+await step(3, 'Generar deudas automáticamente', async () => {
+  await go('cobranzas');
+  const t = await text();
+  assert(t.includes('S/ 300.00') && t.includes('Por vencer'), 'Deuda no generada / estado incorrecto');
+});
+
+let debtUrl;
+await step(4, 'Programar alarmas (−3, 0, 1, 3, 7, 15 y personalizadas)', async () => {
+  await page.locator('.item.debt .tap').first().click(); await page.waitForTimeout(400);
+  debtUrl = await page.evaluate(() => location.hash);
+  let items = await page.locator('.card:has(h3:text("Alarmas programadas")) li').count();
+  assert(items === 6, 'Se esperaban 6 alarmas, hay ' + items);
+  await page.getByRole('button', { name: 'Alarmas', exact: true }).click();
+  await page.locator('input[name=customAlarms]').fill('-5, 30');
+  await page.getByRole('button', { name: 'Guardar' }).click(); await page.waitForTimeout(400);
+  items = await page.locator('.card:has(h3:text("Alarmas programadas")) li').count();
+  assert(items === 8, 'Alarmas personalizadas no aplicadas: ' + items);
+  // ICS para el calendario del celular
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Al calendario' }).click()]);
+  const p = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(p);
+  const ics = fs.readFileSync(p, 'utf8'); assert(ics.includes('BEGIN:VALARM') && ics.includes('Constructora'), 'ICS inválido');
+});
+
+await step(5, 'Registrar abonos parciales', async () => {
+  await page.getByRole('button', { name: 'Registrar abono' }).click();
+  await page.locator('#f-amount').fill('100');
+  await page.locator('#f-method').selectOption('Yape'); await page.locator('#f-reference').fill('OP-123');
+  await page.locator('.sheet input[type=file]').setInputFiles({ name: 'voucher.png', mimeType: 'image/png', buffer: fs.readFileSync(new URL('../public/icon-192.png', import.meta.url)) });
+  await page.waitForTimeout(600);
+  await page.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); await page.waitForTimeout(500);
+});
+
+await step(6, 'Verificar saldos (300 − 100 = 200)', async () => {
+  assert((await page.locator('[data-testid=paid]').innerText()).includes('100.00'), 'Abonado incorrecto');
+  assert((await page.locator('[data-testid=balance]').innerText()).includes('200.00'), 'Saldo incorrecto');
+  const t = await text(); assert(t.includes('Yape') && t.includes('OP-123'), 'Abono no en historial');
+  // abono mayor al saldo es rechazado
+  await page.getByRole('button', { name: 'Registrar abono' }).click();
+  await page.locator('#f-amount').fill('500');
+  await page.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); await page.waitForTimeout(300);
+  assert((await page.locator('.toast').innerText()).includes('no puede superar'), 'Permitió abono mayor al saldo');
+  await page.locator('.sheet').getByRole('button', { name: 'Cancelar' }).click();
+  // ingresos generados ≠ cobrado
+  await go('reportes'); await page.waitForTimeout(600);
+  const r = await page.locator('[data-testid=report-table]').innerText();
+  assert(/Ingresos generados[^\n]*300\.00/.test(r) && /Dinero cobrado[^\n]*100\.00/.test(r), 'Resumen no separa generado vs cobrado: ' + r);
+});
+
+await step(7, 'Registrar combustible y sobrantes (consumo gal/h)', async () => {
+  await go('combustible/nuevo'); await fill('hourmeter', 100); await fill('leftover', 10); await fill('gallons', 50); await fill('pricePerGallon', 16);
+  await page.waitForTimeout(150); assert(await page.locator('#f-total').inputValue() === '800', 'Total combustible mal');
+  await save();
+  await go('combustible/nuevo'); await fill('hourmeter', 110); await fill('leftover', 20); await fill('gallons', 40); await fill('pricePerGallon', 16); await save();
+  await go('combustible'); await page.waitForTimeout(300);
+  const t = await text(); assert(t.includes('4 gal/h'), 'Consumo no calculado (esperado 4 gal/h): ' + t.slice(0, 400));
+});
+
+await step(8, 'Registrar mantenimiento con horómetro', async () => {
+  await go('mantenimiento/nuevo'); await fill('hourmeter', 120); await fill('description', 'Cambio de aceite y filtros');
+  await page.locator('#f-planId').selectOption({ index: 1 }); await fill('cost', 650); await save();
+  await go('mantenimiento'); await page.waitForTimeout(300);
+  const t = await text(); assert(t.includes('Cambio de aceite y filtros') && t.includes('120 h'), 'Mantenimiento no listado');
+  assert(t.includes('próximo a 370 h'), 'Plan no reiniciado con horómetro 120: ' + t.slice(0, 500));
+});
+
+await step(9, 'Programar alertas preventivas', async () => {
+  await go('horometro/nuevo'); await fill('value', 355); await save();
+  await go('inicio'); await page.waitForTimeout(500);
+  const t = await text(); assert(t.includes('Alertas de flota') && t.includes('faltan 15 h'), 'Alerta preventiva no visible');
+});
+
+await step(10, 'Registrar alquileres', async () => {
+  await go('alquileres/nuevo');
+  await selLabel('clientId', 'Agregados Lima EIRL · 20100070971');
+  await sel('mode', 'hora'); await fill('hmStart', 355); await fill('hmEnd', 363); await fill('rate', 200); await sel('status', 'finalizado');
+  await page.waitForTimeout(200);
+  assert(await page.locator('#f-quantity').inputValue() === '8', 'Horas no calculadas por horómetro');
+  assert(await page.locator('#f-total').inputValue() === '1600', 'Total alquiler mal');
+  await save();
+  await go('cobranzas'); await page.waitForTimeout(300);
+  assert((await text()).includes('S/ 1,600.00'), 'Alquiler no generó deuda');
+});
+
+let quoteHash;
+await step(11, 'Crear cotizaciones y PDF', async () => {
+  await go('cotizaciones/nueva'); await page.waitForTimeout(300);
+  await page.locator('select[name=clientId]').selectOption({ label: 'Constructora Andina SAC' });
+  await fill('origin', 'Cantera Carapongo'); await fill('destination', 'Obra Chosica'); await fill('material', 'Arena gruesa');
+  await sel('mode', 'viajes'); await fill('quantity', 10); await fill('unitPrice', 180); await fill('discount', 5); await sel('discountType', 'porcentaje');
+  await page.getByRole('button', { name: '+ Agregar costo' }).click();
+  await page.locator('input[placeholder^="Concepto"]').fill('Peajes'); await page.locator('input[placeholder="S/"]').fill('60');
+  await page.locator('input[name=igv]').check();
+  await page.waitForTimeout(200);
+  // 10*180=1800 − 5% (90) + 60 = 1770 ; IGV 318.60 ; total 2088.60
+  assert((await page.locator('[data-testid=quote-total]').innerText()).includes('2,088.60'), 'Total cotización mal: ' + await page.locator('[data-testid=quote-total]').innerText());
+  await page.getByRole('button', { name: 'Guardar cotización' }).click(); await page.waitForTimeout(600);
+  quoteHash = await page.evaluate(() => location.hash);
+  assert((await text()).includes('COT-'), 'Sin número correlativo');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar PDF' }).click()]);
+  const p = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(p);
+  const buf = fs.readFileSync(p); assert(buf.slice(0, 4).toString() === '%PDF' && buf.length > 3000, 'PDF inválido');
+  fs.copyFileSync(p, path.join(OUT, 'cotizacion-ejemplo.pdf'));
+});
+
+await step(12, 'Abrir WhatsApp con mensaje preparado', async () => {
+  const [popup] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.getByRole('button', { name: 'Enviar por WhatsApp' }).click()]);
+  await popup.waitForLoadState().catch(() => { }); const url = waUrls.at(-1) || popup.url(); await popup.close();
+  console.log('  WhatsApp URL:', url.slice(0, 90) + '…');
+  assert(url.includes('wa.me/51987654321') || url.includes('api.whatsapp.com') || url.includes('whatsapp'), 'URL WhatsApp: ' + url);
+  const decoded = decodeURIComponent(url);
+  assert(decoded.includes('COT-') && decoded.includes('2,088.60'), 'Mensaje sin datos: ' + decoded.slice(0, 200));
+  await page.waitForTimeout(300);
+  assert((await text()).includes('Enviada'), 'Estado no pasó a Enviada');
+  // WhatsApp de cobranza
+  await page.evaluate(h => { location.hash = h; }, debtUrl); await page.waitForTimeout(400);
+  const [p2] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.getByRole('button', { name: 'WhatsApp', exact: true }).click()]);
+  await p2.waitForLoadState().catch(() => { }); const u2 = decodeURIComponent(waUrls.at(-1) || ''); await p2.close();
+  assert(u2.includes('200.00'), 'Mensaje de cobranza sin saldo: ' + u2.slice(0, 200));
+});
+
+await step(13, 'Convertir cotización aceptada en operación', async () => {
+  await page.evaluate(h => { location.hash = h; }, quoteHash); await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Marcar aceptada' }).click(); await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Convertir en viaje' }).click(); await page.waitForTimeout(500);
+  assert(await page.locator('#f-trips').inputValue() === '10', 'Cantidad no prellenada');
+  assert(await page.locator('#f-origin').inputValue() === 'Cantera Carapongo', 'Ruta no prellenada');
+  assert(Math.abs(Number(await page.locator('#f-total').inputValue()) - 2088.6) < 0.05, 'Total no conservado: ' + await page.locator('#f-total').inputValue());
+  await save();
+  await page.evaluate(h => { location.hash = h; }, quoteHash); await page.waitForTimeout(400);
+  assert((await text()).includes('Convertida en viaje'), 'Cotización no marcada como convertida');
+  // una cotización no aceptada no genera deuda
+  await go('cotizaciones/nueva'); await page.waitForTimeout(300);
+  await fill('clientName', 'Cliente ocasional'); await fill('quantity', 1); await fill('unitPrice', 999);
+  await page.getByRole('button', { name: 'Guardar cotización' }).click(); await page.waitForTimeout(500);
+  await go('cobranzas'); await page.waitForTimeout(300);
+  assert(!(await text()).includes('999'), 'Cotización no aceptada generó deuda');
+});
+
+await step(14, 'Adjuntar documentos', async () => {
+  await go('documentos/nuevo'); await sel('type', 'SOAT'); await fill('name', 'SOAT 2027'); await fill('expiryDate', plus(10));
+  await page.locator('input[type=file]').setInputFiles({ name: 'soat.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 prueba') });
+  await page.waitForTimeout(600);
+  assert(await page.locator('.thumb').count() === 1, 'Archivo no adjuntado');
+  await save();
+  await go('documentos'); await page.waitForTimeout(300);
+  const t = await text(); assert(t.includes('SOAT 2027') && t.includes('1 archivo') && t.includes('Vence en 10 días'), 'Documento/alerta no visible: ' + t.slice(0, 300));
+});
+
+await step(15, 'Generar reportes (PDF, Excel, CSV)', async () => {
+  await go('reportes'); await page.waitForTimeout(600);
+  for (const [name, label] of [['Por unidad', 'PDF'], ['Utilidad mensual', 'Excel'], ['Ingresos', 'CSV']]) {
+    await page.getByRole('button', { name, exact: true }).click(); await page.waitForTimeout(300);
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: label, exact: true }).click()]);
+    const p = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(p);
+    assert(fs.statSync(p).size > 100, 'Archivo vacío ' + label);
+  }
+  await page.getByRole('button', { name: 'Por unidad', exact: true }).click(); await page.waitForTimeout(300);
+  const t = await page.locator('[data-testid=report-table]').innerText();
+  // ingresos 300 + 1600 + 2088.60 = 3988.60 ; gastos 800+640+650 = 2090
+  assert(t.includes('3,988.60') && t.includes('2,090.00'), 'Rentabilidad por unidad incorrecta: ' + t);
+});
+
+await step(16, 'Agregar segunda unidad (HOWO 02)', async () => {
+  await go('unidades/nueva'); await fill('code', 'HOWO 02'); await fill('plate', 'ABC-123'); await fill('hourmeter', 50); await save();
+  await page.waitForTimeout(300);
+  const units = await page.locator('[data-testid=unit-filter] option').allInnerTexts();
+  assert(units.includes('HOWO 02'), 'HOWO 02 no aparece');
+});
+
+await step(17, 'Verificar separación de unidades', async () => {
+  await page.locator('[data-testid=unit-filter]').selectOption({ label: 'HOWO 02' }); await page.waitForTimeout(300);
+  await go('viajes'); await page.waitForTimeout(300);
+  assert((await text()).includes('No hay viajes'), 'HOWO 02 muestra viajes de HOWO 01');
+  await go('viajes/nuevo'); await page.waitForTimeout(300);
+  assert((await page.locator('#f-unitId option:checked').innerText()).includes('HOWO 02'), 'Unidad por defecto no es HOWO 02');
+  await selLabel('clientId', 'Agregados Lima EIRL · 20100070971'); await fill('trips', 1); await fill('unitPrice', 222); await save();
+  await go('cobranzas'); await page.waitForTimeout(300);
+  let t = await text(); assert(t.includes('222.00') && !t.includes('1,600.00'), 'Cobranzas mezcla unidades');
+  await page.locator('[data-testid=unit-filter]').selectOption({ label: 'HOWO 01' }); await page.waitForTimeout(400);
+  await go('viajes'); await page.waitForTimeout(300);
+  t = await text(); assert(!t.includes('222.00') && t.includes('300.00'), 'HOWO 01 muestra viaje de HOWO 02');
+  await page.locator('[data-testid=unit-filter]').selectOption({ label: 'Toda la flota' }); await page.waitForTimeout(300);
+});
+
+await step(18, 'Comprobar permisos (operador limitado a HOWO 02)', async () => {
+  await go('usuarios/nuevo'); await page.waitForTimeout(300);
+  await page.locator('#f-name').fill('Operador Juan'); await page.locator('input[name=pin]').fill('5555');
+  await page.locator('select[name=role]').selectOption('operador');
+  await page.locator('input[name="unit-HOWO 02"]').check();
+  await save();
+  await go('salir'); await page.waitForTimeout(400);
+  await page.locator('select[aria-label=Usuario]').selectOption({ label: 'Operador Juan' });
+  await login('9999'); assert(await page.locator('.err').count() === 1, 'PIN incorrecto aceptado');
+  await login('5555');
+  await page.waitForSelector('nav.bottom');
+  const nav = await page.locator('nav.bottom').innerText();
+  assert(!nav.includes('Cobranzas'), 'Operador ve Cobranzas');
+  const units = await page.locator('[data-testid=unit-filter] option').allInnerTexts();
+  assert(units.length === 1 && units[0] === 'HOWO 02', 'Operador ve otras unidades: ' + units);
+  await go('cobranzas'); await page.waitForTimeout(300); assert((await text()).includes('Sin acceso'), 'Operador accede a cobranzas');
+  await go('reportes'); await page.waitForTimeout(300); assert((await text()).includes('Sin acceso'), 'Operador accede a reportes');
+  await go('viajes'); await page.waitForTimeout(300);
+  const t = await text(); assert(!t.includes('S/') && !t.includes('Constructora'), 'Operador ve importes o viajes de otra unidad: ' + t);
+  await go('viajes/nuevo'); await page.waitForTimeout(300);
+  assert(await page.locator('#f-unitPrice').count() === 0, 'Operador ve precio');
+  await go('salir'); await page.waitForTimeout(300);
+  await page.locator('select[aria-label=Usuario]').selectOption({ label: 'Irvin Castro' }); await login('1234');
+  await page.waitForSelector('nav.bottom');
+});
+
+await step(19, 'Trabajar sin Internet', async () => {
+  await ctx.setOffline(true);
+  await page.reload(); await page.waitForTimeout(1200);
+  await login('1234'); await page.waitForSelector('nav.bottom');
+  assert((await page.locator('.net').innerText()).includes('Sin Internet'), 'Indicador offline');
+  await go('gastos/nuevo'); await sel('category', 'Peajes'); await fill('amount', 45); await fill('description', 'Peaje sin internet'); await save();
+  await go('gastos'); await page.waitForTimeout(300);
+  assert((await text()).includes('Peaje sin internet'), 'No se guardó offline');
+  await go('reportes'); await page.waitForTimeout(800);
+  assert(await page.locator('[data-testid=report-table]').count() === 1, 'Reportes no cargan offline (carga diferida)');
+  await go('cotizaciones'); await page.waitForTimeout(300);
+  await page.locator('.item').first().click(); await page.waitForTimeout(300);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar PDF' }).click()]);
+  assert(dl, 'PDF offline');
+});
+
+await step(20, 'Cerrar y abrir la aplicación (datos conservados, sin Internet)', async () => {
+  await ctx.close();
+  await open(true);
+  await page.goto(BASE).catch(() => { });
+  await page.waitForTimeout(1500);
+  await shot('reabierta-offline-lock');
+  await login('1234'); await page.waitForSelector('nav.bottom');
+  await go('gastos'); await page.waitForTimeout(300);
+  assert((await text()).includes('Peaje sin internet'), 'Datos perdidos al reabrir');
+  await go('cobranzas'); await page.waitForTimeout(300);
+  assert((await text()).includes('200.00'), 'Saldo perdido al reabrir');
+});
+
+let backupPath;
+await step(21, 'Exportar y restaurar copias', async () => {
+  await go('copias'); await page.waitForTimeout(400);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar copia' }).click()]);
+  backupPath = path.join(OUT, 'copia.json'); await dl.saveAs(backupPath);
+  const j = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  assert(j.app === 'P&R GROUP' && j.data.trips.length === 3 && j.data.attachments.length >= 2, 'Copia incompleta');
+  // borrar un registro, restaurar desde la papelera
+  await go('gastos'); await page.locator('.item', { hasText: 'Peaje sin internet' }).click(); await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Eliminar' }).click(); await page.locator('[data-testid=ask-ok]').click(); await page.waitForTimeout(400);
+  await go('papelera'); await page.waitForTimeout(300);
+  await page.locator('.item', { hasText: 'Peaje sin internet' }).getByRole('button', { name: 'Recuperar' }).click(); await page.waitForTimeout(300);
+  await go('gastos'); await page.waitForTimeout(300); assert((await text()).includes('Peaje sin internet'), 'Papelera no recupera');
+  await ctx.close();
+  // equipo nuevo: perfil vacío, restaurar copia
+  const p2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-profile2-'));
+  ctx = await chromium.launchPersistentContext(p2, { executablePath: CHROME, viewport: { width: 390, height: 844 }, acceptDownloads: true, args: ['--no-sandbox'] });
+  page = ctx.pages()[0]; await page.goto(BASE); await page.waitForTimeout(800);
+  await page.locator('#setup-name').fill('Temporal'); await page.locator('#setup-pin').fill('0000'); await page.locator('#setup-pin2').fill('0000');
+  await page.getByRole('button', { name: 'Crear y entrar' }).click(); await page.waitForSelector('nav.bottom');
+  await page.waitForFunction(() => location.hash === '#/inicio'); await page.waitForTimeout(800);
+  await go('copias'); await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Reemplazar todo' }).click();
+  page.once('filechooser', () => { });
+  await page.locator('[data-testid=restore-input]').setInputFiles(backupPath);
+  await Promise.all([page.waitForEvent('load', { timeout: 60000 }), page.locator('[data-testid=ask-ok]').click()]); await page.waitForTimeout(800);
+  await login('1234'); await page.waitForSelector('nav.bottom');
+  await go('cobranzas'); await page.waitForTimeout(400);
+  const t = await text(); assert(t.includes('200.00') && t.includes('1,600.00'), 'Restauración incompleta');
+  await go('documentos'); await page.waitForTimeout(300); assert((await text()).includes('1 archivo'), 'Adjuntos no restaurados');
+});
+
+await step(22, 'Alarma de deuda vencida en dashboard, calendario y notificaciones', async () => {
+  await go('cobranzas/nueva'); await page.waitForTimeout(300);
+  await selLabel('clientId', 'Agregados Lima EIRL · 20100070971'); await fill('description', 'Saldo antiguo'); await fill('issueDate', plus(-20)); await fill('dueDate', plus(-4)); await fill('amount', 500);
+  await save();
+  await go('inicio'); await page.waitForTimeout(500);
+  const t = await text(); assert(t.includes('Vencida hace 3 días') && t.includes('Saldo antiguo'), 'Alarma no en dashboard');
+  assert(Number(await page.locator('[data-testid=bell-count]').innerText()) >= 1, 'Sin contador de notificaciones');
+  await go('notificaciones'); await page.waitForTimeout(400);
+  assert((await text()).includes('Vencida hace 3 días'), 'No en centro de notificaciones');
+  await go('calendario'); await page.waitForTimeout(400);
+  assert(await page.locator('.cal .dots i').count() > 0, 'Calendario sin eventos');
+  await go('inicio'); await page.waitForTimeout(400); await shot('dashboard');
+});
+
+await ctx.close();
+fs.writeFileSync(path.join(OUT, 'resultados.json'), JSON.stringify(results, null, 2));
+const bad = results.filter(r => !r.ok);
+console.log(`\n${results.length - bad.length}/${results.length} pruebas OK`);
+process.exit(bad.length ? 1 : 0);

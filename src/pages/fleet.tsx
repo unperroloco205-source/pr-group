@@ -1,0 +1,233 @@
+import { useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, type DataTable, type MaintPlan } from '../db';
+import { alive, can, save } from '../data';
+import { Badge, Empty, Page, Search, ask, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
+import { CrudForm, type Fd } from './crud';
+import { fdate, money, num, round2, today } from '../logic/format';
+import { docAlerts, fuelStats, logHourmeter, planStatus } from '../logic/ops';
+import { unitProfit } from './reports';
+
+// ---------- lista genérica ----------
+export function SimpleList<T = any>({ table, title, newPath, path, render, sortKey = 'date', filter, top }: {
+  table: DataTable; title: string; newPath: string; path: string; render: (r: T) => { t: ReactNode; s?: ReactNode; r?: ReactNode };
+  sortKey?: string; filter?: (r: T, q: string) => boolean; top?: (rows: T[]) => ReactNode;
+}) {
+  const [uf] = useUnitFilter();
+  const [q, setQ] = useState('');
+  const rows: any[] = useLiveQuery(async () => byUnit(alive(await db.table(table).toArray() as any[]), uf), [uf, table]) || [];
+  const list = rows.filter(r => !q || (filter ? filter(r, q.toLowerCase()) : JSON.stringify(r).toLowerCase().includes(q.toLowerCase())))
+    .sort((a: any, b: any) => String(b[sortKey] || '').localeCompare(String(a[sortKey] || '')) || b.createdAt - a.createdAt);
+  return <Page title={title} actions={<button className="btn primary" onClick={() => go(newPath)}>+ Nuevo</button>}>
+    {top?.(rows)}
+    <Search value={q} onChange={setQ} />
+    {!list.length && <Empty>Sin registros para esta unidad.</Empty>}
+    <div className="list">{list.map(r => { const x = render(r); return <button key={r.id} className="item" onClick={() => go(path + r.id)}>
+      <div><b>{x.t}</b>{x.s && <small>{x.s}</small>}</div>{x.r && <div className="right">{x.r}</div>}
+    </button>; })}</div>
+  </Page>;
+}
+
+// ================= FLOTA (hub) =================
+export function Fleet() {
+  const units = useUnits();
+  const un = useUnitName();
+  const data = useLiveQuery(async () => {
+    const [docs, plans] = await Promise.all([db.docs.toArray(), db.plans.toArray()]);
+    return { docs: alive(docs), plans: alive(plans) };
+  });
+  const menu = [
+    ['combustible', 'Combustible', 'combustible'], ['mantenimiento', 'Mantenimiento', 'mantenimiento'], ['horometro', 'Horómetro', 'horometro'],
+    ['documentos', 'Documentos', 'documentos'], ['checklist', 'Checklist', 'checklist'], ['incidencias', 'Incidencias', 'checklist'], ['gastos', 'Gastos', 'gastos'],
+  ].filter(m => can(m[2] as any));
+  return <Page title="Flota" backTo={false} actions={can('flota') && <button className="btn primary" onClick={() => go('unidades/nueva')}>+ Unidad</button>}>
+    <div className="tiles">{menu.map(([k, l]) => <button key={k} className="tile" onClick={() => go(k)}>{l}</button>)}</div>
+    <h3>Unidades</h3>
+    <div className="list">{units.map(u => {
+      const d = data ? docAlerts(data.docs.filter(x => x.unitId === u.id)).length : 0;
+      const m = data ? data.plans.filter(p => p.unitId === u.id && p.active).filter(p => planStatus(p, u).level !== 'ok').length : 0;
+      return <button key={u.id} className="item" onClick={() => go('unidades/' + u.id)}>
+        <div><b>{u.code}</b><small>{u.brand} {u.model} · Placa {u.plate || '—'} · {num(u.hourmeter)} h</small></div>
+        <div className="right">{!u.active && <Badge>Inactiva</Badge>}{d > 0 && <Badge k="warn">{d} doc.</Badge>}{m > 0 && <Badge k="bad">{m} mant.</Badge>}</div>
+      </button>;
+    })}</div>
+    {units.length === 1 && can('flota') && <p className="muted">Para agregar HOWO 02 u otra unidad, toca “+ Unidad”. Cada unidad lleva sus propios registros.</p>}
+    <span hidden>{un('')}</span>
+  </Page>;
+}
+
+const unitSchema: Fd[] = [
+  { k: 'code', l: 'Código', req: true, ph: 'HOWO 02' }, { k: 'plate', l: 'Placa' },
+  { k: 'brand', l: 'Marca', req: true }, { k: 'model', l: 'Modelo' }, { k: 'year', l: 'Año' },
+  { k: 'type', l: 'Tipo', ph: 'Volquete 6x4' }, { k: 'capacity', l: 'Capacidad (m³)' },
+  { k: 'hourmeter', l: 'Horómetro actual', t: 'number' }, { k: 'fuelCapacity', l: 'Capacidad del tanque (gal)', t: 'number' },
+  { k: 'active', l: 'Unidad activa', t: 'check' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+];
+export function UnitForm({ id }: { id?: string }) {
+  return <CrudForm table="units" id={id} title="Unidad" schema={unitSchema} defaults={{ brand: 'Sinotruk HOWO', model: 'Volquete', hourmeter: 0, active: true }}
+    validate={f => !f.code?.trim() ? 'Ingresa el código' : null}
+    onSave={async f => {
+      const dup = alive(await db.units.toArray()).find(u => u.code.trim().toLowerCase() === f.code.trim().toLowerCase() && u.id !== f.id);
+      if (dup) throw new Error('Ya existe una unidad con ese código');
+      const isNew = !f.id;
+      const u = await save('units', { ...f, code: f.code.trim() });
+      if (isNew) await save('plans', { unitId: u.id, name: 'Cambio de aceite de motor y filtros', everyHours: 250, lastHourmeter: u.hourmeter || 0, warnHours: 25, active: true } as any);
+    }} canDelete={false} />;
+}
+
+export function UnitDetail({ id }: { id: string }) {
+  const u = useLiveQuery(() => db.units.get(id), [id]);
+  const p = useLiveQuery(() => unitProfit(id), [id]);
+  if (!u) return null;
+  return <Page title={u.code} actions={can('flota') && <button className="btn" onClick={() => go('unidades/editar/' + id)}>Editar</button>}>
+    <div className="card">
+      <p>{u.brand} {u.model} {u.year || ''} · Placa <b>{u.plate || '—'}</b> · {u.type || ''} {u.capacity ? u.capacity + ' m³' : ''}</p>
+      <p>Horómetro: <b data-testid="unit-hm">{num(u.hourmeter)} h</b></p>
+      {p && can('precios') && <div className="kpis three">
+        <div><span>Ingresos</span><b>{money(p.income)}</b></div><div><span>Costos</span><b>{money(p.cost)}</b></div><div><span>Utilidad</span><b className={p.income - p.cost >= 0 ? 'ok-t' : 'bad-t'}>{money(p.income - p.cost)}</b></div>
+      </div>}
+      {p && <p className="muted">{p.trips} viajes · {p.rentals} alquileres · {num(p.gallons)} gal · {p.maint} mantenimientos{can('precios') && p.hours ? ` · costo por hora ${money(p.cost / p.hours)}` : ''}</p>}
+    </div>
+    <div className="tiles">
+      {[['viajes', 'Viajes'], ['alquileres', 'Alquileres'], ['combustible', 'Combustible'], ['mantenimiento', 'Mantenimiento'], ['horometro', 'Horómetro'], ['documentos', 'Expediente / documentos'], ['checklist', 'Checklist'], ['gastos', 'Gastos']]
+        .map(([k, l]) => <button key={k} className="tile" onClick={() => { setUnitFilter(id); go(k); }}>{l}</button>)}
+    </div>
+  </Page>;
+}
+
+// ================= COMBUSTIBLE =================
+export function FuelList() {
+  const un = useUnitName();
+  const [uf] = useUnitFilter();
+  const stats = useLiveQuery(async () => fuelStats(byUnit(alive(await db.fuel.toArray()), uf)), [uf]) || [];
+  return <SimpleList table="fuel" title="Combustible" newPath="combustible/nuevo" path="combustible/"
+    top={rows => rows.length > 0 && <div className="kpis three">
+      <div><span>Galones</span><b>{num(rows.reduce((a: number, r: any) => a + r.gallons, 0))}</b></div>
+      {can('precios') && <div><span>Gasto</span><b>{money(rows.reduce((a: number, r: any) => a + r.total, 0))}</b></div>}
+      <div><span>Prom. gal/h</span><b>{(() => { const s = stats.filter(x => x.gph); const u = s.reduce((a, x) => a + (x.used || 0), 0), h = s.reduce((a, x) => a + (x.hours || 0), 0); return h ? num(u / h) : '—'; })()}</b></div>
+    </div>}
+    render={(r: any) => { const s = stats.find(x => x.id === r.id); return { t: `${num(r.gallons)} gal · ${un(r.unitId)}`, s: `${fdate(r.date)}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.leftover != null && r.leftover !== '' ? ' · sobrante ' + num(r.leftover) + ' gal' : ''}${s?.gph ? ' · ' + num(s.gph) + ' gal/h' : ''}${r.station ? ' · ' + r.station : ''}`, r: can('precios') && <b>{money(r.total)}</b> }; }} />;
+}
+const fuelSchema: Fd[] = [
+  { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
+  { k: 'hourmeter', l: 'Horómetro al cargar', t: 'number' },
+  { k: 'leftover', l: 'Sobrante en tanque antes de cargar (gal)', t: 'number', hint: 'Sirve para calcular el consumo real' },
+  { k: 'gallons', l: 'Galones cargados', t: 'number', req: true },
+  { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'number', perm: 'precios' },
+  { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios' },
+  { k: 'station', l: 'Grifo / proveedor' }, { k: 'receipt', l: 'N° comprobante' },
+  { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+];
+export function FuelForm({ id }: { id?: string }) {
+  return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={fuelSchema} defaults={{ date: today(), gallons: '', pricePerGallon: '', total: 0 }}
+    compute={f => ({ total: round2((Number(f.gallons) || 0) * (Number(f.pricePerGallon) || 0)) })}
+    validate={f => !(Number(f.gallons) > 0) ? 'Ingresa los galones' : null}
+    onSave={async f => { await save('fuel', f); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible'); }} />;
+}
+
+// ================= MANTENIMIENTO =================
+export function MaintList() {
+  const un = useUnitName();
+  const [uf] = useUnitFilter();
+  const plans = useLiveQuery(async () => {
+    const [ps, us] = await Promise.all([db.plans.toArray(), db.units.toArray()]);
+    return byUnit(alive(ps), uf).map(p => ({ p, s: planStatus(p, us.find(u => u.id === p.unitId)) }));
+  }, [uf]) || [];
+  return <SimpleList table="maintenance" title="Mantenimiento" newPath="mantenimiento/nuevo" path="mantenimiento/"
+    top={() => <div className="card">
+      <div className="row"><h3 className="grow">Alertas preventivas</h3><button className="btn small" onClick={() => go('planes/nuevo')}>+ Plan</button></div>
+      {!plans.length && <p className="muted">Sin planes. Crea uno, por ejemplo “Cambio de aceite cada 250 h”.</p>}
+      <div className="list">{plans.map(({ p, s }) => <button key={p.id} className="item" onClick={() => go('planes/' + p.id)}>
+        <div><b>{p.name}</b><small>{un(p.unitId)}{p.everyHours ? ` · cada ${p.everyHours} h (próximo a ${num(s.nextH)} h)` : ''}{p.everyDays ? ` · cada ${p.everyDays} días${s.nextD ? ' (' + fdate(s.nextD) + ')' : ''}` : ''}</small></div>
+        <div className="right"><Badge k={s.level}>{s.level === 'ok' ? 'Al día' : s.level === 'warn' ? 'Próximo' : 'Toca ahora'}</Badge>{s.leftH !== undefined && <small>{s.leftH > 0 ? `faltan ${num(s.leftH)} h` : `pasado ${num(-s.leftH)} h`}</small>}</div>
+      </button>)}</div>
+    </div>}
+    render={(r: any) => ({ t: r.description, s: `${fdate(r.date)} · ${un(r.unitId)} · ${r.kind}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.workshop ? ' · ' + r.workshop : ''}`, r: <>{can('precios') && <b>{money(r.cost)}</b>}<Badge k={r.status === 'realizado' ? 'ok' : 'warn'}>{r.status}</Badge></> })} />;
+}
+
+export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
+  const units = useUnits();
+  const plans = useLiveQuery(async () => alive(await db.plans.toArray())) || [];
+  const schema: Fd[] = [
+    { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
+    { k: 'kind', l: 'Tipo', t: 'select', o: [['preventivo', 'Preventivo'], ['correctivo', 'Correctivo']] },
+    { k: 'status', l: 'Estado', t: 'select', o: [['realizado', 'Realizado'], ['programado', 'Programado']] },
+    { k: 'hourmeter', l: 'Horómetro', t: 'number', req: true }, { k: 'description', l: 'Trabajo realizado', req: true, wide: true },
+    { k: 'planId', l: 'Plan preventivo que reinicia', t: 'select', o: [['', 'Ninguno'], ...plans.map(p => [p.id, p.name + ' · ' + (units.find(u => u.id === p.unitId)?.code || '')] as [string, string])] },
+    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: 'precios' }, { k: 'workshop', l: 'Taller / mecánico' },
+    { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+  ];
+  return <CrudForm table="maintenance" id={id} title="Mantenimiento" schema={schema} defaults={{ date: today(), kind: 'preventivo', status: 'realizado', cost: 0, planId: '', ...prefill }}
+    validate={f => f.planId && plans.find(p => p.id === f.planId)?.unitId !== f.unitId ? 'El plan elegido es de otra unidad' : null}
+    onSave={async f => {
+      const m = await save('maintenance', f);
+      if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento');
+      if (f.planId && f.status === 'realizado') { const p = await db.plans.get(f.planId); if (p) await save('plans', { ...p, lastHourmeter: f.hourmeter, lastDate: f.date }); }
+      if (f.incidentId) { const i = await db.incidents.get(f.incidentId); if (i) await save('incidents', { ...i, maintenanceId: m.id, status: f.status === 'realizado' ? 'cerrada' : 'en_mantenimiento' }); }
+    }} />;
+}
+
+const planSchema: Fd[] = [
+  { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'name', l: 'Nombre', req: true, ph: 'Cambio de aceite' },
+  { k: 'everyHours', l: 'Cada cuántas horas', t: 'number' }, { k: 'everyDays', l: 'Cada cuántos días', t: 'number' },
+  { k: 'lastHourmeter', l: 'Horómetro del último servicio', t: 'number' }, { k: 'lastDate', l: 'Fecha del último servicio', t: 'date' },
+  { k: 'warnHours', l: 'Avisar con cuántas horas de anticipación', t: 'number' }, { k: 'active', l: 'Plan activo', t: 'check' },
+];
+export function PlanForm({ id }: { id?: string }) {
+  return <CrudForm table="plans" id={id} title="Plan preventivo" schema={planSchema} defaults={{ active: true, warnHours: 25, lastDate: today() }}
+    validate={(f: MaintPlan) => !f.everyHours && !f.everyDays ? 'Indica horas o días' : null} />;
+}
+
+// ================= HORÓMETRO =================
+export function HourList() {
+  const un = useUnitName();
+  return <SimpleList table="hourlogs" title="Horómetro" newPath="horometro/nuevo" path="horometro/"
+    render={(r: any) => ({ t: `${num(r.value)} h · ${un(r.unitId)}`, s: `${fdate(r.date)}${r.source ? ' · desde ' + r.source : ''}${r.note ? ' · ' + r.note : ''}` })} />;
+}
+export function HourForm({ id }: { id?: string }) {
+  return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" defaults={{ date: today() }}
+    schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true }]}
+    onSave={async f => {
+      const u = await db.units.get(f.unitId);
+      if (!f.id && u && f.value < u.hourmeter && !(await ask(`La lectura (${f.value}) es menor que la actual (${u.hourmeter}). ¿Guardar igual?`))) throw new Error('Cancelado');
+      if (f.id) { await save('hourlogs', f); const max = Math.max(...alive(await db.hourlogs.where('unitId').equals(f.unitId).toArray()).map(h => h.value)); if (u) await save('units', { ...u, hourmeter: max }); }
+      else await logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note);
+    }} />;
+}
+
+// ================= GASTOS =================
+export const EXPENSE_CATS = ['Repuestos', 'Llantas', 'Lubricantes', 'Peajes', 'Viáticos', 'Sueldos', 'Seguros', 'Impuestos', 'Lavado', 'Préstamo / cuota', 'Administrativo', 'Otros'];
+export function ExpenseList() {
+  const un = useUnitName();
+  return <SimpleList table="expenses" title="Gastos" newPath="gastos/nuevo" path="gastos/"
+    top={rows => <p className="muted">{rows.length} gastos · {money(rows.reduce((a: number, r: any) => a + r.amount, 0))}. Combustible y mantenimiento se suman en reportes.</p>}
+    render={(r: any) => ({ t: r.description, s: `${fdate(r.date)} · ${un(r.unitId)} · ${r.category}${r.provider ? ' · ' + r.provider : ''}`, r: <b>{money(r.amount)}</b> })} />;
+}
+export function ExpenseForm({ id }: { id?: string }) {
+  return <CrudForm table="expenses" id={id} title="Gasto" defaults={{ date: today(), category: 'Repuestos', amount: '' }}
+    schema={[
+      { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unitg', req: true },
+      { k: 'category', l: 'Categoría', t: 'select', o: EXPENSE_CATS }, { k: 'amount', l: 'Monto (S/)', t: 'number', req: true },
+      { k: 'description', l: 'Descripción', req: true, wide: true }, { k: 'provider', l: 'Proveedor' }, { k: 'receipt', l: 'N° comprobante' },
+      { k: 'obra', l: 'Obra' }, { k: 'attachmentIds', l: 'Comprobante', t: 'files' },
+    ]} validate={f => !(Number(f.amount) > 0) ? 'Ingresa el monto' : null} />;
+}
+
+// ================= DOCUMENTOS =================
+export const DOC_TYPES = ['Tarjeta de propiedad', 'SOAT', 'Revisión técnica', 'Seguro', 'Contrato', 'Factura', 'Boleta', 'Comprobante', 'Fotografía', 'Permiso / MTC', 'Otro'];
+export function DocList() {
+  const un = useUnitName();
+  return <SimpleList table="docs" title="Expediente de documentos" newPath="documentos/nuevo" path="documentos/" sortKey="expiryDate"
+    top={rows => { const a = docAlerts(rows as any); return a.length > 0 && <div className="card warn-c">{a.map(x => <p key={x.id}><b>{un(x.unitId)}</b> · {x.title}: {x.detail}</p>)}</div>; }}
+    render={(r: any) => { const a = docAlerts([r])[0]; return { t: `${r.type}: ${r.name}`, s: `${un(r.unitId)}${r.number ? ' · N° ' + r.number : ''}${r.expiryDate ? ' · vence ' + fdate(r.expiryDate) : ''} · ${r.attachmentIds?.length || 0} archivo(s)`, r: a ? <Badge k={a.level}>{a.detail}</Badge> : r.expiryDate ? <Badge k="ok">Vigente</Badge> : null }; }} />;
+}
+export function DocForm({ id }: { id?: string }) {
+  return <CrudForm table="docs" id={id} title="Documento" defaults={{ type: 'SOAT', name: '' }}
+    schema={[
+      { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'type', l: 'Tipo', t: 'select', o: DOC_TYPES },
+      { k: 'name', l: 'Descripción', req: true, ph: 'SOAT Rímac 2027' }, { k: 'number', l: 'Número' },
+      { k: 'issueDate', l: 'Fecha de emisión', t: 'date' }, { k: 'expiryDate', l: 'Fecha de vencimiento', t: 'date', hint: 'Se avisa 30 días antes' },
+      { k: 'attachmentIds', l: 'Archivos (foto o PDF)', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+    ]} />;
+}
+

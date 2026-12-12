@@ -1,0 +1,145 @@
+import { db, type Base, type DataTable, type User, type Perm, TABLE_LABEL } from './db';
+
+export const uid = () =>
+  (crypto as any).randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+export function deviceId(): string {
+  let d = localStorage.getItem('pr_device');
+  if (!d) { d = 'dev-' + uid().slice(0, 8); localStorage.setItem('pr_device', d); }
+  return d;
+}
+
+// ---------- sesión ----------
+let current: User | null = null;
+const listeners = new Set<() => void>();
+export const session = {
+  get user() { return current; },
+  set(u: User | null) { current = u; listeners.forEach(f => f()); },
+  on(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; },
+};
+
+export const ALL_PERMS: { key: Perm; label: string; finance?: boolean }[] = [
+  { key: 'viajes', label: 'Viajes' },
+  { key: 'alquileres', label: 'Alquileres', finance: true },
+  { key: 'clientes', label: 'Clientes', finance: true },
+  { key: 'cotizaciones', label: 'Cotizaciones', finance: true },
+  { key: 'cobranzas', label: 'Cuentas por cobrar', finance: true },
+  { key: 'gastos', label: 'Gastos', finance: true },
+  { key: 'precios', label: 'Ver precios e importes', finance: true },
+  { key: 'reportes', label: 'Reportes', finance: true },
+  { key: 'combustible', label: 'Combustible' },
+  { key: 'mantenimiento', label: 'Mantenimiento' },
+  { key: 'horometro', label: 'Horómetro' },
+  { key: 'documentos', label: 'Documentos del vehículo' },
+  { key: 'checklist', label: 'Checklist e incidencias' },
+  { key: 'flota', label: 'Administrar unidades' },
+  { key: 'usuarios', label: 'Usuarios y permisos' },
+  { key: 'config', label: 'Configuración' },
+  { key: 'copias', label: 'Copias de seguridad' },
+];
+export const ROLE_DEFAULTS: Record<string, Perm[]> = {
+  admin: ALL_PERMS.map(p => p.key),
+  socio: ALL_PERMS.map(p => p.key).filter(p => !['usuarios'].includes(p)),
+  operador: ['viajes', 'combustible', 'horometro', 'checklist', 'documentos', 'mantenimiento'],
+};
+
+export function can(p: Perm): boolean {
+  const u = current;
+  if (!u) return false;
+  if (u.role === 'admin') return true;
+  return u.perms.includes(p);
+}
+/** ¿El usuario puede ver/registrar en esta unidad? */
+export function canUnit(unitId?: string): boolean {
+  const u = current;
+  if (!u) return false;
+  if (u.role === 'admin' || !u.unitIds?.length) return true;
+  if (!unitId) return false;
+  return u.unitIds.includes(unitId);
+}
+
+// ---------- escrituras con auditoría ----------
+function diff(a: any, b: any) {
+  const out: Record<string, [unknown, unknown]> = {};
+  const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
+  for (const k of keys) {
+    if (['updatedAt', 'updatedBy', 'version', 'sync', 'blob'].includes(k)) continue;
+    const x = a?.[k], y = b?.[k];
+    if (JSON.stringify(x) !== JSON.stringify(y)) out[k] = [x, y];
+  }
+  return out;
+}
+
+async function log(table: string, recordId: string, action: any, changes?: any, label?: string) {
+  await db.audit.add({ id: uid(), at: Date.now(), userId: current?.id, userName: current?.name, table, recordId, action, changes, label });
+}
+
+export async function save<T extends Partial<Base>>(table: DataTable, rec: T, label?: string): Promise<T & Base> {
+  const t = (db as any)[table];
+  const now = Date.now();
+  const prev = rec.id ? await t.get(rec.id) : undefined;
+  const full: any = {
+    ...prev, ...rec,
+    id: rec.id || uid(),
+    createdAt: prev?.createdAt || rec.createdAt || now,
+    createdBy: prev?.createdBy || current?.id,
+    updatedAt: now, updatedBy: current?.id,
+    sync: 'pendiente', deviceId: deviceId(),
+    version: (prev?.version || 0) + 1,
+    deletedAt: rec.deletedAt ?? prev?.deletedAt ?? null,
+  };
+  await t.put(full);
+  await log(table, full.id, prev ? 'editar' : 'crear', prev ? diff(prev, full) : undefined, label);
+  return full;
+}
+
+/** Borrado lógico: va a la papelera, se puede recuperar. */
+export async function remove(table: DataTable, id: string, label?: string) {
+  const t = (db as any)[table];
+  const prev = await t.get(id);
+  if (!prev) return;
+  await t.put({ ...prev, deletedAt: Date.now(), updatedAt: Date.now(), updatedBy: current?.id, sync: 'pendiente', version: (prev.version || 0) + 1 });
+  await log(table, id, 'eliminar', undefined, label || TABLE_LABEL[table]);
+}
+
+export async function restore(table: DataTable, id: string) {
+  const t = (db as any)[table];
+  const prev = await t.get(id);
+  if (!prev) return;
+  await t.put({ ...prev, deletedAt: null, updatedAt: Date.now(), updatedBy: current?.id, sync: 'pendiente', version: (prev.version || 0) + 1 });
+  await log(table, id, 'restaurar');
+}
+
+export const alive = <T extends { deletedAt?: number | null }>(arr: T[]) => arr.filter(r => !r.deletedAt);
+
+export async function getSetting<T = any>(key: string, def?: T): Promise<T> {
+  const s = await db.settings.get(key);
+  return (s?.value ?? def) as T;
+}
+export async function setSetting(key: string, value: any) {
+  await db.settings.put({ key, value });
+}
+
+// ---------- adjuntos ----------
+export async function compressImage(file: File, max = 1600, quality = 0.8): Promise<Blob> {
+  if (!file.type.startsWith('image/') || file.type === 'image/gif') return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const s = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
+    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+    const blob: Blob | null = await new Promise(r => c.toBlob(r, 'image/jpeg', quality));
+    return blob && blob.size < file.size ? blob : file;
+  } catch { return file; }
+}
+
+export async function addFiles(files: FileList | File[], ownerType?: string, ownerId?: string): Promise<string[]> {
+  const ids: string[] = [];
+  for (const f of Array.from(files)) {
+    const blob = await compressImage(f);
+    const a = await save('attachments', { name: f.name, mime: blob.type || f.type, size: blob.size, blob, ownerType, ownerId } as any);
+    ids.push(a.id);
+  }
+  return ids;
+}

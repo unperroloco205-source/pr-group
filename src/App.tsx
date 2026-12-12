@@ -1,0 +1,162 @@
+import { useEffect, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, type User } from './db';
+import { alive, can, save, session, ROLE_DEFAULTS, getSetting } from './data';
+import { hashPin, salt } from './logic/auth';
+import { Overlays, useRoute, go, useUnitFilter, useUnits, toast } from './ui/kit';
+import { activeAlerts, fireNotifications } from './logic/notify';
+import { Router } from './pages/router';
+import { today } from './logic/format';
+
+function useSession() {
+  const [u, setU] = useState(session.user);
+  useEffect(() => session.on(() => setU(session.user)), []);
+  return u;
+}
+
+export async function seedIfEmpty() {
+  if (await db.units.count()) return;
+  await save('units', { code: 'HOWO 01', brand: 'Sinotruk HOWO', model: 'Volquete', plate: '', hourmeter: 0, active: true } as any);
+  await save('plans', { unitId: (await db.units.toArray())[0].id, name: 'Cambio de aceite de motor y filtros', everyHours: 250, lastHourmeter: 0, warnHours: 25, active: true } as any);
+}
+
+function Setup() {
+  const [name, setName] = useState('');
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [company, setCompany] = useState('P&R GROUP');
+  return <div className="lock">
+    <div className="lock-card">
+      <div className="logo">P&R</div>
+      <h1>Bienvenido a P&R GROUP</h1>
+      <p>Primera configuración de este dispositivo. Los datos se guardan en este equipo y funcionan sin Internet.</p>
+      <form onSubmit={async e => {
+        e.preventDefault();
+        if (pin.length < 4) return toast('El PIN debe tener al menos 4 dígitos', 'bad');
+        if (pin !== pin2) return toast('Los PIN no coinciden', 'bad');
+        const s = salt();
+        const u = await save('users', { name: name.trim() || 'Administrador', role: 'admin', salt: s, pinHash: await hashPin(pin, s), unitIds: [], perms: ROLE_DEFAULTS.admin, active: true } as any) as User;
+        await db.settings.put({ key: 'company', value: { ...(await getSetting('company', {})), name: company } });
+        session.set(u);
+        await seedIfEmpty();
+        go('inicio');
+      }}>
+        <label className="field"><span>Nombre de la empresa</span><input value={company} onChange={e => setCompany(e.target.value)} /></label>
+        <label className="field"><span>Tu nombre (administrador)</span><input id="setup-name" value={name} onChange={e => setName(e.target.value)} required /></label>
+        <label className="field"><span>PIN (4 a 8 dígitos)</span><input id="setup-pin" type="text" className="secret" autoComplete="off" inputMode="numeric" pattern="[0-9]*" maxLength={8} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} /></label>
+        <label className="field"><span>Repetir PIN</span><input id="setup-pin2" type="text" className="secret" autoComplete="off" inputMode="numeric" pattern="[0-9]*" maxLength={8} value={pin2} onChange={e => setPin2(e.target.value.replace(/\D/g, ''))} /></label>
+        <button className="btn primary block" type="submit">Crear y entrar</button>
+      </form>
+    </div>
+  </div>;
+}
+
+function Lock({ users }: { users: User[] }) {
+  const [uid, setUid] = useState(localStorage.getItem('pr_lastuser') || users[0]?.id);
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+  const u = users.find(x => x.id === uid) || users[0];
+  const tryPin = async (p: string) => {
+    if (!u) return;
+    if (await hashPin(p, u.salt) === u.pinHash) { localStorage.setItem('pr_lastuser', u.id); session.set(u); setErr(''); }
+    else { setErr('PIN incorrecto'); setPin(''); }
+  };
+  const press = (d: string) => { const p = (pin + d).slice(0, 8); setPin(p); setErr(''); };
+  return <div className="lock">
+    <div className="lock-card">
+      <div className="logo">P&R</div>
+      <h1>P&R GROUP</h1>
+      {users.length > 1 && <select value={u?.id} onChange={e => { setUid(e.target.value); setPin(''); }} aria-label="Usuario">
+        {users.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>}
+      {users.length === 1 && <p>{u?.name}</p>}
+      <form onSubmit={e => { e.preventDefault(); tryPin(pin); }}>
+        <input id="lock-pin" className="pin secret" type="text" inputMode="numeric" autoComplete="off" value={pin} placeholder="PIN" onChange={e => setPin(e.target.value.replace(/\D/g, ''))} />
+        {err && <p className="err">{err}</p>}
+        <div className="pad">
+          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map(k => <button type="button" key={k} className={k === 'OK' ? 'ok' : ''}
+            onClick={() => k === '⌫' ? setPin(pin.slice(0, -1)) : k === 'OK' ? tryPin(pin) : press(k)}>{k}</button>)}
+        </div>
+      </form>
+    </div>
+  </div>;
+}
+
+function Header() {
+  const units = useUnits();
+  const [f, setF] = useUnitFilter();
+  const route = useRoute();
+  const unread = useLiveQuery(async () => {
+    const seen = new Set((await db.seen.toArray()).map(s => s.key));
+    return (await activeAlerts()).filter(a => !seen.has('r:' + a.key)).length;
+  }, [route.join('/')]);
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => { const a = () => setOnline(true), b = () => setOnline(false); addEventListener('online', a); addEventListener('offline', b); return () => { removeEventListener('online', a); removeEventListener('offline', b); }; }, []);
+  useEffect(() => { if (f !== 'all' && units.length && !units.find(u => u.id === f)) setF('all'); }, [units.length]);
+  return <header className="top">
+    <button className="brand" onClick={() => go('inicio')}>P&R</button>
+    <select className="unit-filter" aria-label="Unidad" value={f} onChange={e => setF(e.target.value)} data-testid="unit-filter">
+      {(session.user?.role === 'admin' || !session.user?.unitIds?.length) && <option value="all">Toda la flota</option>}
+      {units.map(u => <option key={u.id} value={u.id}>{u.code}</option>)}
+    </select>
+    <div className="grow" />
+    <span className={'net ' + (online ? 'on' : 'off')} title={online ? 'Con Internet' : 'Sin Internet: todo se guarda en el equipo'}>{online ? 'En línea' : 'Sin Internet'}</span>
+    <button className="bell" aria-label="Notificaciones" onClick={() => go('notificaciones')}>
+      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3a1.5 1.5 0 0 0-3 0v1.16A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>
+      {!!unread && <i data-testid="bell-count">{unread}</i>}
+    </button>
+  </header>;
+}
+
+const NAV = [
+  { k: 'inicio', l: 'Inicio', d: 'M3 11 12 3l9 8v10h-6v-6H9v6H3Z' },
+  { k: 'operaciones', l: 'Operaciones', d: 'M3 16V7h11v9M14 10h4l3 3v3h-7M6.5 19a1.8 1.8 0 1 0 0-.01M17.5 19a1.8 1.8 0 1 0 0-.01' },
+  { k: 'cobranzas', l: 'Cobranzas', d: 'M3 6h18v12H3ZM3 10h18M7 15h4', perm: 'cobranzas' },
+  { k: 'flota', l: 'Flota', d: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z' },
+  { k: 'mas', l: 'Más', d: 'M4 6h16M4 12h16M4 18h16' },
+];
+const SECTION: Record<string, string> = {
+  viajes: 'operaciones', alquileres: 'operaciones', cotizaciones: 'operaciones', clientes: 'operaciones',
+  unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
+};
+
+export default function App() {
+  const user = useSession();
+  const route = useRoute();
+  const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => u.active));
+  // bloqueo por inactividad (5 min)
+  useEffect(() => {
+    if (!user) return;
+    let t: any; const reset = () => { clearTimeout(t); t = setTimeout(() => session.set(null), 5 * 60 * 1000); };
+    const ev = ['pointerdown', 'keydown']; ev.forEach(e => addEventListener(e, reset)); reset();
+    return () => { clearTimeout(t); ev.forEach(e => removeEventListener(e, reset)); };
+  }, [user?.id]);
+  // alarmas locales: revisa al abrir y cada 15 min mientras la app está abierta
+  useEffect(() => {
+    if (!user) return;
+    const check = async () => { const reg = await navigator.serviceWorker?.getRegistration(); await fireNotifications(reg as any); };
+    check(); const t = setInterval(check, 15 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [user?.id]);
+  // recordatorio de copia de seguridad
+  useEffect(() => {
+    if (!user || user.role !== 'admin') return;
+    getSetting<number>('lastBackup', 0).then(t => { if (Date.now() - t > 7 * 86400000 && t) toast('Hace más de 7 días que no exportas una copia de seguridad', 'warn'); });
+  }, [user?.id]);
+  if (!users) return null;
+  if (!users.length) return <><Setup /><Overlays /></>;
+  if (!user) return <><Lock users={users} /><Overlays /></>;
+  const sec = SECTION[route[0]] || route[0];
+  return <div className="app">
+    <Header />
+    <main><Router route={route} /></main>
+    <nav className="bottom">
+      {NAV.filter(n => !n.perm || can(n.perm as any)).map(n => <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}>
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d={n.d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /></svg>
+        <span>{n.l}</span>
+      </button>)}
+    </nav>
+    <Overlays />
+    <span hidden data-today={today()} />
+  </div>;
+}
