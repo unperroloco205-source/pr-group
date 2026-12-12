@@ -354,10 +354,10 @@ await step(22, 'Alarma de deuda vencida en dashboard, calendario y notificacione
   await selLabel('clientId', 'Agregados Lima EIRL · 20100070971'); await fill('description', 'Saldo antiguo'); await fill('issueDate', plus(-20)); await fill('dueDate', plus(-4)); await fill('amount', 500);
   await save();
   await go('inicio'); await page.waitForTimeout(500);
-  const t = await text(); assert(t.includes('Vencida hace 3 días') && t.includes('Saldo antiguo'), 'Alarma no en dashboard');
+  const t = await text(); assert(t.includes('Vencida hace 4 días') && t.includes('Saldo antiguo'), 'Alarma no en dashboard');
   assert(Number(await page.locator('[data-testid=bell-count]').innerText()) >= 1, 'Sin contador de notificaciones');
   await go('notificaciones'); await page.waitForTimeout(400);
-  assert((await text()).includes('Vencida hace 3 días'), 'No en centro de notificaciones');
+  assert((await text()).includes('Vencida hace 4 días'), 'No en centro de notificaciones');
   await go('calendario'); await page.waitForTimeout(400);
   assert(await page.locator('.cal .dots i').count() > 0, 'Calendario sin eventos');
   await go('inicio'); await page.waitForTimeout(400); await shot('dashboard');

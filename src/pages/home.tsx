@@ -3,7 +3,7 @@ import { db } from '../db';
 import { alive, can, session } from '../data';
 import { Badge, Kpi, Page, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
 import { fdate, money, monthName, today } from '../logic/format';
-import { info, dueAlarms, STATUS_LABEL } from '../logic/receivables';
+import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
 import { docAlerts, maintAlerts } from '../logic/ops';
 import { buildReports } from './reports';
 
@@ -47,7 +47,7 @@ export function Dashboard() {
       <div className="row"><h3 className="grow">Alarmas de cobranza</h3><button className="btn small ghost" onClick={() => go('calendario')}>Calendario</button></div>
       {!d.alarms.length && <p className="muted">Sin alarmas activas. ¡Todo al día!</p>}
       <div className="list">{d.alarms.map(a => { const x = d.open.find(o => o.r.id === a.receivableId)!; return x && <button key={a.key} className="item" onClick={() => go('cobranzas/' + a.receivableId)}>
-        <div><b>{cn(x.r.clientId)}</b><small>{a.label} · {fdate(x.r.dueDate)} · {x.r.description}</small></div>
+        <div><b>{cn(x.r.clientId)}</b><small>{offsetLabel(-x.i.daysToDue)} · {fdate(x.r.dueDate)} · {x.r.description}</small></div>
         <div className="right"><b>{money(x.i.balance)}</b><Badge k={x.i.status}>{STATUS_LABEL[x.i.status]}</Badge></div>
       </button>; })}</div>
     </div>}

@@ -123,7 +123,7 @@ const SECTION: Record<string, string> = {
 export default function App() {
   const user = useSession();
   const route = useRoute();
-  const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => u.active));
+  const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => u.active).sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || a.createdAt - b.createdAt));
   // bloqueo por inactividad (5 min)
   useEffect(() => {
     if (!user) return;

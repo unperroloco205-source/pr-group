@@ -1,5 +1,5 @@
 import { db } from '../db';
-import { dueAlarms, info } from './receivables';
+import { dueAlarms, info, offsetLabel } from './receivables';
 import { docAlerts, maintAlerts } from './ops';
 import { money, today } from './format';
 
@@ -17,7 +17,7 @@ export async function activeAlerts(): Promise<Pending[]> {
   for (const a of dueAlarms(rs, ps, extra, now)) {
     const r = rs.find(x => x.id === a.receivableId)!;
     const c = clients.find(x => x.id === r.clientId);
-    out.push({ key: 'n:' + a.key, title: `Cobranza: ${c?.name || 'Cliente'} - ${a.label}`, body: `Saldo ${money(info(r, ps, now).balance)} · ${r.description}`, url: '#/cobranzas/' + r.id });
+    out.push({ key: 'n:' + a.key, title: `Cobranza: ${c?.name || 'Cliente'} - ${offsetLabel(-info(r, ps, now).daysToDue)}`, body: `Saldo ${money(info(r, ps, now).balance)} · ${r.description}`, url: '#/cobranzas/' + r.id });
   }
   for (const a of docAlerts(docs, now)) out.push({ key: `n:doc:${a.id}:${a.date}:${a.detail.startsWith('Vencido') ? 'v' : a.level}`, title: `Documento: ${a.title}`, body: `${units.find(u => u.id === a.unitId)?.code || ''} · ${a.detail}`, url: '#/documentos' });
   for (const a of maintAlerts(plans, units, now)) out.push({ key: `n:mt:${a.id}:${a.level}:${(plans.find(p => p.id === a.id)?.lastHourmeter) || 0}`, title: `Mantenimiento: ${a.title}`, body: `${units.find(u => u.id === a.unitId)?.code || ''} · ${a.detail}`, url: '#/mantenimiento' });
