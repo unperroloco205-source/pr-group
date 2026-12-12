@@ -1,0 +1,40 @@
+# Pruebas realizadas
+
+Pruebas automáticas en Google Chrome real (pantalla de celular 390×844), contra la app compilada y servida con su service worker. Script: `tests/e2e.mjs`.
+
+| # | Prueba | Resultado |
+|---|---|---|
+| 0 | Primera configuración con PIN | ✅ OK |
+| 1 | Crear clientes y guardar RUC | ✅ OK |
+| 2 | Registrar viajes | ✅ OK |
+| 3 | Generar deudas automáticamente | ✅ OK |
+| 4 | Programar alarmas (−3, 0, 1, 3, 7, 15 y personalizadas) | ✅ OK |
+| 5 | Registrar abonos parciales | ✅ OK |
+| 6 | Verificar saldos (300 − 100 = 200) | ✅ OK |
+| 7 | Registrar combustible y sobrantes (consumo gal/h) | ✅ OK |
+| 8 | Registrar mantenimiento con horómetro | ✅ OK |
+| 9 | Programar alertas preventivas | ✅ OK |
+| 10 | Registrar alquileres | ✅ OK |
+| 11 | Crear cotizaciones y PDF | ✅ OK |
+| 12 | Abrir WhatsApp con mensaje preparado | ✅ OK |
+| 13 | Convertir cotización aceptada en operación | ✅ OK |
+| 14 | Adjuntar documentos | ✅ OK |
+| 15 | Generar reportes (PDF, Excel, CSV) | ✅ OK |
+| 16 | Agregar segunda unidad (HOWO 02) | ✅ OK |
+| 17 | Verificar separación de unidades | ✅ OK |
+| 18 | Comprobar permisos (operador limitado a HOWO 02) | ✅ OK |
+| 19 | Trabajar sin Internet | ✅ OK |
+| 20 | Cerrar y abrir la aplicación (datos conservados, sin Internet) | ✅ OK |
+| 21 | Exportar y restaurar copias | ✅ OK |
+| 22 | Alarma de deuda vencida en dashboard, calendario y notificaciones | ✅ OK |
+
+Detalles comprobados:
+- Deuda S/300, abono S/100 → saldo S/200; un abono mayor al saldo es rechazado.
+- Reporte separa *ingresos generados* (S/300) de *dinero cobrado* (S/100).
+- Combustible: sobrante 10 + 50 gal cargados, luego sobrante 20 a las 10 h → 4 gal/h.
+- Cotización 10 viajes × S/180 − 5 % + S/60 peajes + IGV = S/2,088.60; PDF válido; WhatsApp abre `wa.me/51987654321` con el mensaje.
+- Sin Internet: la app abre, registra, genera PDF y reportes; al cerrar y reabrir (sin Internet) los datos siguen.
+- Copia restaurada en un equipo nuevo con fotos y documentos.
+- Operador limitado a HOWO 02: no ve cobranzas, reportes, precios ni otras unidades.
+
+Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se verificó la dirección exacta que abre.
