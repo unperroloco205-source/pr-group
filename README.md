@@ -53,4 +53,4 @@ Tecnologías: React 19, TypeScript, Vite, Dexie.js (IndexedDB), Workbox (service
 Cada registro tiene id único (UUID), `createdAt/updatedAt`, `version`, `deviceId`, `sync: pendiente` y borrado lógico (`deletedAt`),
 listo para una futura sincronización entre dispositivos sin duplicados (última versión gana por `updatedAt`).
 
-Publicación: cada `push` a `main` compila y publica en GitHub Pages (`.github/workflows/deploy.yml`).
+Publicación: cada `push` a `main` compila y publica en la rama `gh-pages` (GitHub Pages, `.github/workflows/deploy.yml`).
