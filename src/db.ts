@@ -43,7 +43,7 @@ export interface Client extends Base {
 }
 
 export interface Trip extends Base {
-  date: string; unitId: string; clientId: string; obra?: string; origin?: string; destination?: string;
+  date: string; time?: string; unitId: string; clientId: string; obra?: string; origin?: string; destination?: string;
   material?: string; trips: number; quantity?: number; qtyUnit?: string; unitPrice: number; total: number;
   operator?: string; hourStart?: number; hourEnd?: number; payMode: 'credito' | 'contado';
   dueDate?: string; receivableId?: string; quoteId?: string; notes?: string;
@@ -51,6 +51,7 @@ export interface Trip extends Base {
 
 export interface Rental extends Base {
   unitId: string; clientId: string; obra?: string; startDate: string; endDate?: string;
+  startTime?: string; endTime?: string;
   mode: 'hora' | 'dia' | 'semana' | 'mes' | 'personalizada'; rate: number; quantity: number;
   hmStart?: number; hmEnd?: number; extras?: number; discount?: number; total: number;
   status: 'activo' | 'finalizado'; operator?: string; payMode: 'credito' | 'contado'; dueDate?: string;
@@ -65,7 +66,7 @@ export interface Receivable extends Base {
 }
 
 export interface Payment extends Base {
-  receivableId: string; clientId: string; unitId?: string; date: string; amount: number;
+  receivableId: string; clientId: string; unitId?: string; date: string; time?: string; amount: number;
   method?: string; reference?: string; attachmentIds?: string[]; notes?: string;
 }
 
@@ -83,12 +84,12 @@ export interface Quote extends Base {
 }
 
 export interface Fuel extends Base {
-  unitId: string; date: string; gallons: number; pricePerGallon: number; total: number;
+  unitId: string; date: string; time?: string; gallons: number; pricePerGallon: number; total: number;
   hourmeter?: number; leftover?: number; station?: string; receipt?: string; attachmentIds?: string[]; notes?: string;
 }
 
 export interface Maintenance extends Base {
-  unitId: string; date: string; hourmeter?: number; kind: 'preventivo' | 'correctivo';
+  unitId: string; date: string; time?: string; hourmeter?: number; kind: 'preventivo' | 'correctivo';
   planId?: string; description: string; cost: number; workshop?: string;
   status: 'programado' | 'realizado'; incidentId?: string; attachmentIds?: string[]; notes?: string;
 }
@@ -98,10 +99,10 @@ export interface MaintPlan extends Base {
   lastHourmeter?: number; lastDate?: string; warnHours?: number; active: boolean;
 }
 
-export interface HourLog extends Base { unitId: string; date: string; value: number; source?: string; note?: string }
+export interface HourLog extends Base { unitId: string; date: string; time?: string; value: number; source?: string; note?: string }
 
 export interface Expense extends Base {
-  unitId: string; /** 'general' = gasto general de empresa */ date: string; category: string;
+  unitId: string; /** 'general' = gasto general de empresa */ date: string; time?: string; category: string;
   description: string; amount: number; provider?: string; receipt?: string; obra?: string; attachmentIds?: string[];
 }
 
@@ -114,12 +115,12 @@ export interface Attachment extends Base { name: string; mime: string; size: num
 
 export type CheckState = 'correcto' | 'observacion' | 'defectuoso';
 export interface Checklist extends Base {
-  unitId: string; date: string; hourmeter?: number; inspector?: string;
+  unitId: string; date: string; time?: string; hourmeter?: number; inspector?: string;
   items: Record<string, { state: CheckState; note?: string; photoIds?: string[] }>; notes?: string;
 }
 
 export interface Incident extends Base {
-  unitId: string; date: string; title: string; description?: string; severity: 'baja' | 'media' | 'alta';
+  unitId: string; date: string; time?: string; title: string; description?: string; severity: 'baja' | 'media' | 'alta';
   status: 'abierta' | 'en_mantenimiento' | 'cerrada'; checklistId?: string; maintenanceId?: string; photoIds?: string[];
 }
 

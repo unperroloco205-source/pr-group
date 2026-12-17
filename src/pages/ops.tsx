@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Client, type Trip, type Rental } from '../db';
 import { alive, can } from '../data';
-import { Badge, Empty, Page, Search, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
+import { Badge, Empty, Page, Search, WaButton, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
 import { CrudForm, type Fd } from './crud';
-import { fdate, money, num, round2, today, validRuc } from '../logic/format';
+import { dtKey, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
 import { deleteOperation, saveOperation, MODE_LABEL } from '../logic/ops';
 import { info, STATUS_LABEL } from '../logic/receivables';
-import { openWhatsApp } from '../logic/whatsapp';
 
 // ================= CLIENTES =================
 export function Clients() {
@@ -56,7 +55,7 @@ function ClientSummary({ c }: { c: Client }) {
   return <div className="card soft">
     <div className="kpis three"><div><span>Generado</span><b>{money(d.gen)}</b></div><div><span>Cobrado</span><b>{money(d.cob)}</b></div><div><span>Saldo</span><b>{money(d.bal)}</b></div></div>
     <div className="row">
-      {c.whatsapp && <button type="button" className="btn wa" onClick={() => openWhatsApp(c.whatsapp, `Hola ${c.name}, le saluda P&R GROUP.`)}>WhatsApp</button>}
+      {c.whatsapp && <WaButton number={c.whatsapp} text={`Hola ${c.name}, le saluda P&R GROUP.`} />}
       <button type="button" className="btn ghost" onClick={() => go('cobranzas/cliente/' + c.id)}>Ver deudas</button>
     </div>
   </div>;
@@ -76,14 +75,14 @@ export function Trips() {
   const cn = useClientName(); const un = useUnitName();
   const [q, setQ] = useState('');
   const list = rows.filter(({ r }) => (cn(r.clientId) + r.origin + r.destination + r.material + r.obra).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.r.date.localeCompare(a.r.date) || b.r.createdAt - a.r.createdAt);
+    .sort((a, b) => dtKey(b.r).localeCompare(dtKey(a.r)));
   const tot = list.reduce((a, x) => a + x.r.total, 0);
   return <Page title="Viajes" actions={<button className="btn primary" onClick={() => go('viajes/nuevo')}>+ Viaje</button>}>
     <Search value={q} onChange={setQ} />
     {can('precios') && list.length > 0 && <p className="muted">{list.length} registros · {list.reduce((a, x) => a + x.r.trips, 0)} viajes · {money(tot)}</p>}
     {!list.length && <Empty>No hay viajes registrados para esta unidad.</Empty>}
     <div className="list">{list.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('viajes/' + r.id)}>
-      <div><b>{cn(r.clientId)}</b><small>{fdate(r.date)} · {un(r.unitId)} · {r.trips} viaje(s){r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></div>
+      <div><b>{cn(r.clientId)}</b><small>{fdt(r.date, r.time)} · {un(r.unitId)} · {r.trips} viaje(s){r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></div>
       <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
     </button>)}</div>
   </Page>;
@@ -91,28 +90,29 @@ export function Trips() {
 
 const priceHint = (f: any) => f.receivableId ? 'Al guardar se actualiza la cuenta por cobrar vinculada.' : '';
 export const tripSchema: Fd[] = [
-  { k: 'date', l: 'Fecha', t: 'date', req: true },
-  { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
   { k: 'clientId', l: 'Cliente', t: 'client', req: true, wide: true },
-  { k: 'obra', l: 'Obra / proyecto' },
+  { k: 'date', l: 'Fecha', t: 'date', req: true },
+  { k: 'time', l: 'Hora', t: 'time', req: true },
+  { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
   { k: 'material', l: 'Material' },
   { k: 'origin', l: 'Origen' },
   { k: 'destination', l: 'Destino' },
-  { k: 'trips', l: 'Cantidad de viajes', t: 'number', req: true },
-  { k: 'quantity', l: 'Cantidad (m³ / ton)', t: 'number' },
+  { k: 'trips', l: 'N° de viajes', t: 'number', req: true },
   { k: 'unitPrice', l: 'Precio por viaje (S/)', t: 'number', perm: 'precios' },
   { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios', hint: priceHint },
-  { k: 'payMode', l: 'Forma de pago', t: 'select', o: [['credito', 'Crédito (genera deuda)'], ['contado', 'Contado (cobrado)']], perm: 'precios' },
+  { k: 'payMode', l: 'Forma de pago', t: 'seg', o: [['credito', 'A crédito'], ['contado', 'Pagado al contado']], perm: 'precios' },
   { k: 'dueDate', l: 'Fecha acordada de pago', t: 'date', perm: 'precios', show: f => f.payMode === 'credito', hint: 'Vacío = según días de crédito del cliente' },
-  { k: 'operator', l: 'Operador / chofer' },
-  { k: 'hourStart', l: 'Horómetro inicial', t: 'number' },
-  { k: 'hourEnd', l: 'Horómetro final', t: 'number' },
-  { k: 'notes', l: 'Notas', t: 'textarea' },
+  { k: 'obra', l: 'Obra / proyecto', adv: true },
+  { k: 'quantity', l: 'Cantidad (m³ / ton)', t: 'number', adv: true },
+  { k: 'operator', l: 'Operador / chofer', adv: true },
+  { k: 'hourStart', l: 'Horómetro inicial', t: 'number', adv: true },
+  { k: 'hourEnd', l: 'Horómetro final', t: 'number', adv: true },
+  { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 
 export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
   return <CrudForm table="trips" id={id} title="Viaje" schema={tripSchema}
-    defaults={{ date: today(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', ...prefill }}
+    defaults={{ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', ...prefill }}
     compute={f => ({ total: round2((Number(f.trips) || 0) * (Number(f.unitPrice) || 0)) })}
     validate={f => !f.clientId ? 'Elige el cliente' : !f.unitId ? 'Elige la unidad' : f.hourEnd && f.hourStart && f.hourEnd < f.hourStart ? 'El horómetro final no puede ser menor que el inicial' : null}
     onSave={async f => { const s = await saveOperation('viaje', f); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'viaje', s.id); }}
@@ -133,7 +133,7 @@ export function Rentals() {
   return <Page title="Alquileres" actions={<button className="btn primary" onClick={() => go('alquileres/nuevo')}>+ Alquiler</button>}>
     {!list.length && <Empty>No hay alquileres registrados para esta unidad.</Empty>}
     <div className="list">{list.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('alquileres/' + r.id)}>
-      <div><b>{cn(r.clientId)}</b><small>{fdate(r.startDate)}{r.endDate ? ' al ' + fdate(r.endDate) : ''} · {un(r.unitId)} · {num(r.quantity)} {MODE_LABEL[r.mode]?.toLowerCase()}(s){r.obra ? ' · ' + r.obra : ''}</small></div>
+      <div><b>{cn(r.clientId)}</b><small>{fdt(r.startDate, r.startTime)}{r.endDate ? ' al ' + fdt(r.endDate, r.endTime) : ''} · {un(r.unitId)} · {num(r.quantity)} {MODE_LABEL[r.mode]?.toLowerCase()}(s){r.obra ? ' · ' + r.obra : ''}</small></div>
       <div className="right">{can('precios') && <b>{money(r.total)}</b>}
         {r.status === 'activo' ? <Badge k="info">En curso</Badge> : st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
     </button>)}</div>
@@ -141,29 +141,31 @@ export function Rentals() {
 }
 
 export const rentalSchema: Fd[] = [
-  { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
   { k: 'clientId', l: 'Cliente', t: 'client', req: true, wide: true },
+  { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
   { k: 'obra', l: 'Obra / proyecto' },
-  { k: 'operator', l: 'Operador' },
   { k: 'startDate', l: 'Fecha de inicio', t: 'date', req: true },
+  { k: 'startTime', l: 'Hora de inicio', t: 'time', req: true },
   { k: 'endDate', l: 'Fecha de fin', t: 'date' },
+  { k: 'endTime', l: 'Hora de fin', t: 'time' },
   { k: 'mode', l: 'Tarifa por', t: 'select', o: [['hora', 'Hora'], ['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['personalizada', 'Personalizada']] },
   { k: 'hmStart', l: 'Horómetro inicial', t: 'number' },
   { k: 'hmEnd', l: 'Horómetro final', t: 'number' },
   { k: 'quantity', l: 'Cantidad (horas/días/semanas)', t: 'number', hint: f => f.mode === 'hora' && f.hmEnd && f.hmStart ? 'Calculado por horómetro' : '' },
   { k: 'rate', l: 'Tarifa (S/)', t: 'number', perm: 'precios' },
-  { k: 'extras', l: 'Costos adicionales (S/)', t: 'number', perm: 'precios' },
-  { k: 'discount', l: 'Descuento (S/)', t: 'number', perm: 'precios' },
+  { k: 'extras', l: 'Costos adicionales (S/)', t: 'number', perm: 'precios', adv: true },
+  { k: 'discount', l: 'Descuento (S/)', t: 'number', perm: 'precios', adv: true },
+  { k: 'operator', l: 'Operador', adv: true },
   { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios', hint: priceHint },
-  { k: 'status', l: 'Estado', t: 'select', o: [['activo', 'En curso (aún no genera deuda)'], ['finalizado', 'Finalizado (genera deuda)']] },
-  { k: 'payMode', l: 'Forma de pago', t: 'select', o: [['credito', 'Crédito (genera deuda)'], ['contado', 'Contado (cobrado)']], perm: 'precios' },
+  { k: 'status', l: 'Estado', t: 'seg', o: [['activo', 'En curso'], ['finalizado', 'Finalizado (genera deuda)']] },
+  { k: 'payMode', l: 'Forma de pago', t: 'seg', o: [['credito', 'A crédito'], ['contado', 'Pagado al contado']], perm: 'precios' },
   { k: 'dueDate', l: 'Fecha acordada de pago', t: 'date', perm: 'precios', show: f => f.payMode === 'credito' },
-  { k: 'notes', l: 'Notas', t: 'textarea' },
+  { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 
 export function RentalForm({ id, prefill }: { id?: string; prefill?: any }) {
   return <CrudForm table="rentals" id={id} title="Alquiler" schema={rentalSchema}
-    defaults={{ startDate: today(), mode: 'hora', quantity: 0, rate: 0, extras: 0, discount: 0, total: 0, status: 'activo', payMode: 'credito', ...prefill }}
+    defaults={{ startDate: today(), startTime: nowTime(), mode: 'hora', quantity: 0, rate: 0, extras: 0, discount: 0, total: 0, status: 'activo', payMode: 'credito', ...prefill }}
     compute={f => {
       const qty = f.mode === 'hora' && f.hmEnd && f.hmStart && f.hmEnd > f.hmStart ? round2(f.hmEnd - f.hmStart) : f.quantity;
       return { quantity: qty, total: round2((Number(qty) || 0) * (Number(f.rate) || 0) + (Number(f.extras) || 0) - (Number(f.discount) || 0)) };

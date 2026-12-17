@@ -27,6 +27,10 @@ Pruebas automáticas en Google Chrome real (pantalla de celular 390×844), contr
 | 20 | Cerrar y abrir la aplicación (datos conservados, sin Internet) | ✅ OK |
 | 21 | Exportar y restaurar copias | ✅ OK |
 | 22 | Alarma de deuda vencida en dashboard, calendario y notificaciones | ✅ OK |
+| 23 | Agregar cliente nuevo desde el formulario de viaje | ✅ OK |
+| 24 | Fecha y hora en abonos, gastos y reportes (v1.1) | ✅ OK |
+| 25 | Asistente responde preguntas sobre viajes, gastos y deudas (v1.1) | ✅ OK |
+| 26 | Botón + registra rápido y PDF listo para compartir (v1.1) | ✅ OK |
 
 Detalles comprobados:
 - Deuda S/300, abono S/100 → saldo S/200; un abono mayor al saldo es rechazado.
@@ -35,6 +39,9 @@ Detalles comprobados:
 - Cotización 10 viajes × S/180 − 5 % + S/60 peajes + IGV = S/2,088.60; PDF válido; WhatsApp abre `wa.me/51987654321` con el mensaje.
 - Sin Internet: la app abre, registra, genera PDF y reportes; al cerrar y reabrir (sin Internet) los datos siguen.
 - Copia restaurada en un equipo nuevo con fotos y documentos.
+- Viaje registrado a las 07:45 aparece con su hora en la lista; un gasto a las 14:05 también; los reportes tienen la columna «Fecha y hora».
+- Asistente: «¿Cuántos viajes hice este mes?», «¿Quién me debe?», «¿Cuánto gasté en peajes este mes?», «combustible de la howo 1» responden con los datos guardados.
+- El botón de WhatsApp es un enlace real (`https://wa.me/...`) y la cotización pasa a «Enviada» al tocarlo.
 - Operador limitado a HOWO 02: no ve cobranzas, reportes, precios ni otras unidades.
 
 Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se verificó la dirección exacta que abre.

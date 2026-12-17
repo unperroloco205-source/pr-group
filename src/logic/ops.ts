@@ -11,7 +11,7 @@ export async function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Tri
   const credit = client?.creditDays ?? 0;
   const due = saved.dueDate || addDays(issue, saved.payMode === 'contado' ? 0 : credit);
   const desc = kind === 'viaje'
-    ? `Viaje ${fdate(saved.date)} ${saved.origin || ''}${saved.destination ? ' -> ' + saved.destination : ''}${saved.material ? ' (' + saved.material + ')' : ''}`.trim()
+    ? `Viaje ${fdate(saved.date)}${saved.time ? ' ' + saved.time : ''} ${saved.origin || ''}${saved.destination ? ' -> ' + saved.destination : ''}${saved.material ? ' (' + saved.material + ')' : ''}`.trim()
     : `Alquiler ${fdate(saved.startDate)}${saved.endDate ? ' al ' + fdate(saved.endDate) : ''} (${saved.quantity} ${saved.mode})`;
   let r: Receivable | undefined = saved.receivableId ? await db.receivables.get(saved.receivableId) : undefined;
   // alquiler activo sin total aún: no genera deuda todavía
@@ -29,7 +29,7 @@ export async function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Tri
       const pays = alive(await db.payments.where('receivableId').equals(nr.id).toArray());
       const paid = pays.reduce((a, p) => a + p.amount, 0);
       if (round2(saved.total - paid) > 0)
-        await save('payments', { receivableId: nr.id, clientId: saved.clientId, unitId: saved.unitId, date: issue, amount: round2(saved.total - paid), method: 'Contado', notes: 'Pago al contado' } as any);
+        await save('payments', { receivableId: nr.id, clientId: saved.clientId, unitId: saved.unitId, date: issue, time: saved.time || saved.endTime || saved.startTime, amount: round2(saved.total - paid), method: 'Contado', notes: 'Pago al contado' } as any);
     }
   }
   if (kind === 'alquiler' && saved.hmEnd) await logHourmeter(saved.unitId, saved.endDate || saved.startDate, saved.hmEnd, 'alquiler');
@@ -51,9 +51,10 @@ export async function deleteOperation(kind: 'viaje' | 'alquiler', id: string): P
   return null;
 }
 
-export async function logHourmeter(unitId: string, date: string, value: number, source?: string, note?: string) {
+export async function logHourmeter(unitId: string, date: string, value: number, source?: string, note?: string, time?: string) {
   if (!value) return;
-  await save('hourlogs', { unitId, date, value, source, note } as any);
+  const d = new Date();
+  await save('hourlogs', { unitId, date, time: time || `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, value, source, note } as any);
   const u = await db.units.get(unitId);
   if (u && value > (u.hourmeter || 0)) await save('units', { ...u, hourmeter: value });
 }

@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { alive, canUnit, getSetting } from '../data';
 import { F, Page, toast, useClients, useUnits } from '../ui/kit';
-import { fdate, monthKey, monthName, round2, today, addDays } from '../logic/format';
+import { fdate, fdt, monthKey, monthName, round2, today, addDays } from '../logic/format';
 import { info, STATUS_LABEL } from '../logic/receivables';
 import { fuelStats } from '../logic/ops';
-import { reportPdf, DEFAULT_COMPANY, type ReportTable } from '../logic/pdf';
+import { loadPdf, pdfReady, reportPdf, DEFAULT_COMPANY, type ReportTable } from '../logic/pdf';
 import { toCsv, toXlsx } from '../logic/export';
 import { download, shareFile } from '../logic/whatsapp';
 import { EXPENSE_CATS } from './fleet';
@@ -39,14 +39,14 @@ export function buildReports(d: Record<string, any[]>, f: Filters) {
   const trips = d.trips.filter(t => inR(t.date) && okU(t.unitId) && okC(t.clientId) && okO(t.obra));
   const rentals = d.rentals.filter(r => inR(r.endDate || r.startDate) && okU(r.unitId) && okC(r.clientId) && okO(r.obra));
   const income = [
-    ...trips.map(t => ({ date: t.date, type: 'Viaje', unitId: t.unitId, clientId: t.clientId, obra: t.obra, desc: `${t.trips} viaje(s) ${t.origin || ''} ${t.destination ? '-> ' + t.destination : ''}`, amount: t.total })),
-    ...rentals.map(r => ({ date: r.endDate || r.startDate, type: 'Alquiler', unitId: r.unitId, clientId: r.clientId, obra: r.obra, desc: `${r.quantity} ${r.mode}(s)${r.status === 'activo' ? ' (en curso)' : ''}`, amount: r.total })),
-  ].sort((a, b) => a.date.localeCompare(b.date));
+    ...trips.map(t => ({ date: t.date, time: t.time, type: 'Viaje', unitId: t.unitId, clientId: t.clientId, obra: t.obra, desc: `${t.trips} viaje(s) ${t.origin || ''} ${t.destination ? '-> ' + t.destination : ''}`, amount: t.total })),
+    ...rentals.map(r => ({ date: r.endDate || r.startDate, time: r.endDate ? r.endTime : r.startTime, type: 'Alquiler', unitId: r.unitId, clientId: r.clientId, obra: r.obra, desc: `${r.quantity} ${r.mode}(s)${r.status === 'activo' ? ' (en curso)' : ''}`, amount: r.total })),
+  ].sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
   const pays = d.payments.filter(p => inR(p.date) && okU(p.unitId) && okC(p.clientId));
   const costs = [
-    ...d.expenses.filter(e => inR(e.date) && okU(e.unitId) && okO(e.obra) && (!f.category || e.category === f.category)).map(e => ({ date: e.date, unitId: e.unitId, cat: e.category, desc: e.description, amount: e.amount })),
-    ...(!f.category || f.category === 'Combustible' ? d.fuel.filter(x => inR(x.date) && okU(x.unitId)).map(x => ({ date: x.date, unitId: x.unitId, cat: 'Combustible', desc: `${x.gallons} gal ${x.station || ''}`, amount: x.total || 0 })) : []),
-    ...(!f.category || f.category === 'Mantenimiento' ? d.maintenance.filter(x => inR(x.date) && okU(x.unitId) && x.status === 'realizado').map(x => ({ date: x.date, unitId: x.unitId, cat: 'Mantenimiento', desc: x.description, amount: x.cost || 0 })) : []),
+    ...d.expenses.filter(e => inR(e.date) && okU(e.unitId) && okO(e.obra) && (!f.category || e.category === f.category)).map(e => ({ date: e.date, time: e.time, unitId: e.unitId, cat: e.category, desc: e.description, amount: e.amount })),
+    ...(!f.category || f.category === 'Combustible' ? d.fuel.filter(x => inR(x.date) && okU(x.unitId)).map(x => ({ date: x.date, time: x.time, unitId: x.unitId, cat: 'Combustible', desc: `${x.gallons} gal ${x.station || ''}`, amount: x.total || 0 })) : []),
+    ...(!f.category || f.category === 'Mantenimiento' ? d.maintenance.filter(x => inR(x.date) && okU(x.unitId) && x.status === 'realizado').map(x => ({ date: x.date, time: x.time, unitId: x.unitId, cat: 'Mantenimiento', desc: x.description, amount: x.cost || 0 })) : []),
   ].sort((a, b) => a.date.localeCompare(b.date));
   const S = (a: any[], k = 'amount') => round2(a.reduce((s, x) => s + (Number(x[k]) || 0), 0));
   const units = d.units.filter(u => okU(u.id));
@@ -65,21 +65,21 @@ export function buildReports(d: Record<string, any[]>, f: Filters) {
       ['Gastos totales', S(costs)], ['Utilidad (ingresos − gastos)', round2(S(income) - S(costs))],
       ['Saldo por cobrar (al día de hoy)', S(recs.map(x => x.i), 'balance')], ['Saldo vencido', S(recs.filter(x => x.i.status === 'vencida').map(x => x.i), 'balance')],
     ] },
-    ingresos: { title: 'Ingresos generados', columns: ['Fecha', 'Tipo', 'Unidad', 'Cliente', 'Obra', 'Detalle', 'Importe S/'], numeric: [6],
-      rows: income.map(x => [fdate(x.date), x.type, un(x.unitId), cn(x.clientId), x.obra || '', x.desc, x.amount]), totals: ['Total', '', '', '', '', '', S(income)] },
-    cobros: { title: 'Cobros recibidos', columns: ['Fecha', 'Cliente', 'Unidad', 'Medio', 'Referencia', 'Importe S/'], numeric: [5],
-      rows: pays.sort((a, b) => a.date.localeCompare(b.date)).map(p => [fdate(p.date), cn(p.clientId), un(p.unitId), p.method || '', p.reference || '', p.amount]), totals: ['Total', '', '', '', '', S(pays)] },
+    ingresos: { title: 'Ingresos generados', columns: ['Fecha y hora', 'Tipo', 'Unidad', 'Cliente', 'Obra', 'Detalle', 'Importe S/'], numeric: [6],
+      rows: income.map(x => [fdt(x.date, x.time), x.type, un(x.unitId), cn(x.clientId), x.obra || '', x.desc, x.amount]), totals: ['Total', '', '', '', '', '', S(income)] },
+    cobros: { title: 'Cobros recibidos', columns: ['Fecha y hora', 'Cliente', 'Unidad', 'Medio', 'Referencia', 'Importe S/'], numeric: [5],
+      rows: pays.sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).map(p => [fdt(p.date, p.time), cn(p.clientId), un(p.unitId), p.method || '', p.reference || '', p.amount]), totals: ['Total', '', '', '', '', S(pays)] },
     deudas: { title: 'Cuentas por cobrar pendientes', columns: ['Cliente', 'Concepto', 'Unidad', 'Vence', 'Estado', 'Original', 'Abonado', 'Saldo S/'], numeric: [5, 6, 7],
       rows: recs.sort((a, b) => a.r.dueDate.localeCompare(b.r.dueDate)).map(x => [cn(x.r.clientId), x.r.description, un(x.r.unitId), fdate(x.r.dueDate), STATUS_LABEL[x.i.status], x.r.amount, x.i.paid, x.i.balance]),
       totals: ['Total', '', '', '', '', S(recs.map(x => x.r)), S(recs.map(x => x.i), 'paid'), S(recs.map(x => x.i), 'balance')] },
-    gastos: { title: 'Gastos', columns: ['Fecha', 'Unidad', 'Categoría', 'Descripción', 'Importe S/'], numeric: [4],
-      rows: costs.map(x => [fdate(x.date), un(x.unitId), x.cat, x.desc, x.amount]), totals: ['Total', '', '', '', S(costs)] },
-    combustible: { title: 'Combustible', columns: ['Fecha', 'Unidad', 'Horómetro', 'Sobrante', 'Galones', 'Consumo gal/h', 'Importe S/'], numeric: [6],
-      rows: fs.map(x => [fdate(x.date), un(x.unitId), x.hourmeter ?? '', x.leftover ?? '', x.gallons, x.gph ?? '', x.total || 0]), totals: ['Total', '', '', '', S(fs, 'gallons'), '', S(fs, 'total')] },
-    mantenimientos: { title: 'Mantenimientos', columns: ['Fecha', 'Unidad', 'Tipo', 'Horómetro', 'Trabajo', 'Estado', 'Costo S/'], numeric: [6],
-      rows: d.maintenance.filter(x => inR(x.date) && okU(x.unitId)).map(x => [fdate(x.date), un(x.unitId), x.kind, x.hourmeter ?? '', x.description, x.status, x.cost || 0]) },
-    viajes: { title: 'Viajes', columns: ['Fecha', 'Unidad', 'Cliente', 'Obra', 'Ruta', 'Material', 'Viajes', 'Importe S/'], numeric: [7],
-      rows: trips.map(t => [fdate(t.date), un(t.unitId), cn(t.clientId), t.obra || '', `${t.origin || ''} -> ${t.destination || ''}`, t.material || '', t.trips, t.total]), totals: ['Total', '', '', '', '', '', S(trips, 'trips'), S(trips, 'total')] },
+    gastos: { title: 'Gastos', columns: ['Fecha y hora', 'Unidad', 'Categoría', 'Descripción', 'Importe S/'], numeric: [4],
+      rows: costs.map(x => [fdt(x.date, x.time), un(x.unitId), x.cat, x.desc, x.amount]), totals: ['Total', '', '', '', S(costs)] },
+    combustible: { title: 'Combustible', columns: ['Fecha y hora', 'Unidad', 'Horómetro', 'Sobrante', 'Galones', 'Consumo gal/h', 'Importe S/'], numeric: [6],
+      rows: fs.map(x => [fdt(x.date, x.time), un(x.unitId), x.hourmeter ?? '', x.leftover ?? '', x.gallons, x.gph ?? '', x.total || 0]), totals: ['Total', '', '', '', S(fs, 'gallons'), '', S(fs, 'total')] },
+    mantenimientos: { title: 'Mantenimientos', columns: ['Fecha y hora', 'Unidad', 'Tipo', 'Horómetro', 'Trabajo', 'Estado', 'Costo S/'], numeric: [6],
+      rows: d.maintenance.filter(x => inR(x.date) && okU(x.unitId)).map(x => [fdt(x.date, x.time), un(x.unitId), x.kind, x.hourmeter ?? '', x.description, x.status, x.cost || 0]) },
+    viajes: { title: 'Viajes', columns: ['Fecha y hora', 'Unidad', 'Cliente', 'Obra', 'Ruta', 'Material', 'Viajes', 'Importe S/'], numeric: [7],
+      rows: trips.map(t => [fdt(t.date, t.time), un(t.unitId), cn(t.clientId), t.obra || '', `${t.origin || ''} -> ${t.destination || ''}`, t.material || '', t.trips, t.total]), totals: ['Total', '', '', '', '', '', S(trips, 'trips'), S(trips, 'total')] },
     horas: { title: 'Horas trabajadas y costo por hora', columns: ['Unidad', 'Horas (horómetro)', 'Costos S/', 'Costo por hora S/', 'Ingresos S/', 'Ingreso por hora S/'], numeric: [2, 3, 4, 5],
       rows: perUnit.map(p => [p.u.code, p.hours, p.cost, p.cph, p.inc, p.hours ? round2(p.inc / p.hours) : 0]) },
     clientes: { title: 'Rentabilidad por cliente', columns: ['Cliente', 'Operaciones', 'Ingresos S/', 'Cobrado S/', 'Saldo S/'], numeric: [2, 3, 4],
@@ -111,6 +111,8 @@ export function Reports() {
   const t = today();
   const [f, setF] = useState<Filters>({ from: t.slice(0, 8) + '01', to: t, clientId: '', unitId: '', obra: '', category: '' });
   const [sel, setSel] = useState('resumen');
+  const [pdfOk, setPdfOk] = useState(pdfReady());
+  useEffect(() => { loadPdf().then(() => setPdfOk(true)); }, []);
   const T = useLiveQuery(async () => buildReports(await loadAll(), f), [JSON.stringify(f)]);
   const set = (k: keyof Filters, v: string) => setF({ ...f, [k]: v });
   const company = useLiveQuery(() => getSetting('company', DEFAULT_COMPANY));
@@ -142,11 +144,11 @@ export function Reports() {
       </table></div>
       {!cur.rows.length && <p className="muted">Sin datos en este periodo.</p>}
       <div className="actions">
-        <button className="btn" onClick={() => download(reportPdf([withSub(cur)], { ...DEFAULT_COMPANY, ...company }), fname + '.pdf')}>PDF</button>
+        <button className="btn" disabled={!pdfOk} onClick={() => download(reportPdf([withSub(cur)], { ...DEFAULT_COMPANY, ...company }), fname + '.pdf')}>PDF</button>
         <button className="btn" onClick={async () => download(await toXlsx([withSub(cur)]), fname + '.xlsx')}>Excel</button>
         <button className="btn" onClick={() => download(new Blob([toCsv(cur)], { type: 'text/csv;charset=utf-8' }), fname + '.csv')}>CSV</button>
         <button className="btn ghost" onClick={async () => { await toXlsx(NAMES.map(([k]) => withSub(T[k]))).then(b => download(b, `PRGROUP-completo-${f.from}_${f.to}.xlsx`)); toast('Excel con todos los reportes descargado'); }}>Excel completo</button>
-        <button className="btn ghost" onClick={async () => shareFile(reportPdf([withSub(cur)], { ...DEFAULT_COMPANY, ...company }), fname + '.pdf')}>Compartir</button>
+        <button className="btn ghost" disabled={!pdfOk} onClick={async () => shareFile(reportPdf([withSub(cur)], { ...DEFAULT_COMPANY, ...company }), fname + '.pdf')}>Compartir</button>
       </div>
     </div>
   </Page>;

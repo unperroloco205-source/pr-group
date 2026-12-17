@@ -21,8 +21,11 @@ Funciona **sin Internet**: todos los datos se guardan en el propio celular o com
 
 | Módulo | Qué hace |
 |---|---|
-| Inicio | Saldos por cobrar, vencidos, por vencer, alarmas, alertas de flota, resumen del mes, accesos rápidos |
-| Viajes | Fecha, unidad, cliente, obra, origen/destino, material, cantidad, precio; a crédito crea la cuenta por cobrar, al contado queda cobrado |
+| Inicio | «Te deben», vencido y por vencer; barra «Pregúntale al asistente»; botones grandes de colores; alarmas, alertas de flota, alquileres en curso y resumen del mes |
+| Botón + (abajo al centro) | Registro rápido: viaje, alquiler, abono, cotización, combustible, gasto, horómetro, checklist, cliente, mantenimiento |
+| Asistente | Chat sin Internet: pregunta «¿cuántos viajes hice esta semana?», «¿quién me debe?», «¿cuánto gasté en llantas este mes?», «último viaje de la HOWO 02»… y responde con los datos guardados; toca un resultado para abrirlo |
+| Fecha y hora | Viajes, alquileres (inicio y fin), abonos, combustible, mantenimiento, horómetro, gastos, checklist e incidencias guardan fecha y hora; cada registro muestra quién lo hizo y cuándo |
+| Viajes | Fecha y hora, unidad, cliente, obra, origen/destino, material, cantidad, precio; a crédito crea la cuenta por cobrar, al contado queda cobrado |
 | Alquileres | Por hora/día/semana/mes/personalizado; horas por horómetro; "en curso" no genera deuda hasta finalizar |
 | Cotizaciones | Correlativo COT-AAAA-0001, vigencia, descuentos (S/ o %), costos adicionales, IGV opcional, PDF con logo, WhatsApp (wa.me), compartir PDF, estados, historial, editar, duplicar, convertir en viaje o alquiler |
 | Cuentas por cobrar | Importe, abonos, saldo, estados (pendiente, por vencer, vencida, pago parcial, pagada, reprogramada), comprobantes, historial, reprogramar, WhatsApp, alarmas −3/0/+1/+3/+7/+15 días y personalizadas, exportar alarmas al calendario (.ics) |

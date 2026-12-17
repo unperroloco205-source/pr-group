@@ -33,8 +33,13 @@ async function open(offline = false) {
 }
 const shot = async n => { try { await page.screenshot({ path: path.join(OUT, n + '.png'), fullPage: false }); } catch { } };
 const go = async h => { await page.evaluate(h => { location.hash = '#/' + h; }, h); await page.waitForTimeout(250); };
-const fill = async (id, v) => page.locator('#f-' + id).fill(String(v));
-const sel = async (id, v) => page.locator('#f-' + id).selectOption(v);
+// los campos opcionales están dentro de «Más datos (opcional)»: se abre antes de llenar
+const openMore = async () => page.evaluate(() => document.querySelectorAll('details.more').forEach(d => { d.open = true; }));
+const fill = async (id, v) => { await openMore(); await page.locator('#f-' + id).fill(String(v)); };
+const sel = async (id, v) => {
+  await openMore(); const el = page.locator('#f-' + id);
+  if (await el.getAttribute('role') === 'radiogroup') await el.locator(`[data-v="${v}"]`).click(); else await el.selectOption(v);
+};
 const selLabel = async (id, label) => page.locator('#f-' + id).selectOption({ label });
 const save = async (txt = 'Guardar') => { await page.getByRole('button', { name: txt, exact: true }).click(); await page.waitForTimeout(400); };
 const text = async () => page.locator('main').innerText();
@@ -73,9 +78,12 @@ await step(2, 'Registrar viajes', async () => {
   await page.waitForTimeout(200);
   assert(await page.locator('#f-total').inputValue() === '300', 'Total no calculado: ' + await page.locator('#f-total').inputValue());
   await fill('dueDate', plus(2));
+  assert(/^\d\d:\d\d$/.test(await page.locator('#f-time').inputValue()), 'Hora no viene llenada con la hora actual');
+  await fill('time', '07:45');
   await save();
   await go('viajes'); await page.waitForTimeout(300); const t = await text();
   assert(t.includes('Constructora Andina SAC') && t.includes('S/ 300.00'), 'Viaje no listado');
+  assert(t.includes('07:45'), 'La hora del viaje no se muestra en la lista');
 });
 
 await step(3, 'Generar deudas automáticamente', async () => {
@@ -183,7 +191,7 @@ await step(11, 'Crear cotizaciones y PDF', async () => {
 });
 
 await step(12, 'Abrir WhatsApp con mensaje preparado', async () => {
-  const [popup] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.getByRole('button', { name: 'Enviar por WhatsApp' }).click()]);
+  const [popup] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.getByRole('link', { name: 'Enviar por WhatsApp' }).click()]);
   await popup.waitForLoadState().catch(() => { }); const url = waUrls.at(-1) || popup.url(); await popup.close();
   console.log('  WhatsApp URL:', url.slice(0, 90) + '…');
   assert(url.includes('wa.me/51987654321') || url.includes('api.whatsapp.com') || url.includes('whatsapp'), 'URL WhatsApp: ' + url);
@@ -193,7 +201,7 @@ await step(12, 'Abrir WhatsApp con mensaje preparado', async () => {
   assert((await text()).includes('Enviada'), 'Estado no pasó a Enviada');
   // WhatsApp de cobranza
   await page.evaluate(h => { location.hash = h; }, debtUrl); await page.waitForTimeout(400);
-  const [p2] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.getByRole('button', { name: 'WhatsApp', exact: true }).click()]);
+  const [p2] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }), page.getByRole('link', { name: 'WhatsApp', exact: true }).click()]);
   await p2.waitForLoadState().catch(() => { }); const u2 = decodeURIComponent(waUrls.at(-1) || ''); await p2.close();
   assert(u2.includes('200.00'), 'Mensaje de cobranza sin saldo: ' + u2.slice(0, 200));
 });
@@ -274,7 +282,7 @@ await step(18, 'Comprobar permisos (operador limitado a HOWO 02)', async () => {
   await login('5555');
   await page.waitForSelector('nav.bottom');
   const nav = await page.locator('nav.bottom').innerText();
-  assert(!nav.includes('Cobranzas'), 'Operador ve Cobranzas');
+  assert(!nav.includes('Cobros'), 'Operador ve Cobros');
   const units = await page.locator('[data-testid=unit-filter] option').allInnerTexts();
   assert(units.length === 1 && units[0] === 'HOWO 02', 'Operador ve otras unidades: ' + units);
   await go('cobranzas'); await page.waitForTimeout(300); assert((await text()).includes('Sin acceso'), 'Operador accede a cobranzas');
@@ -375,6 +383,52 @@ await step(23, 'Agregar cliente nuevo desde el formulario de viaje', async () =>
   await go('cotizaciones/nueva'); await page.waitForTimeout(300);
   await page.getByRole('button', { name: '+ Nuevo', exact: true }).click(); await page.locator('#qc-name').fill('Otro Cliente'); await page.locator('[data-testid=qc-save]').click(); await page.waitForTimeout(400);
   assert(await page.locator('#f-clientName').inputValue() === 'Otro Cliente', 'Cotización no tomó el cliente nuevo');
+});
+
+await step(24, 'Fecha y hora en abonos, gastos y reportes', async () => {
+  await go('gastos/nuevo'); await sel('category', 'Peajes'); await fill('amount', 12); await fill('description', 'Peaje con hora'); await fill('time', '14:05'); await save();
+  await go('gastos'); await page.waitForTimeout(300);
+  assert((await text()).includes('14:05'), 'Gasto sin hora en la lista');
+  await go('reportes'); await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Gastos', exact: true }).click().catch(() => { }); await page.waitForTimeout(300);
+  const r = await text(); assert(r.includes('Fecha y hora'), 'Reporte sin columna Fecha y hora');
+  await page.evaluate(h => { location.hash = h; }, debtUrl); await page.waitForTimeout(400);
+  const d = await text(); assert(/\d\d:\d\d/.test(d), 'Abono sin hora en el historial');
+});
+
+await step(25, 'Asistente responde preguntas sobre viajes, gastos y deudas', async () => {
+  await go('asistente'); await page.waitForTimeout(300);
+  const ask = async q => { const n = await page.locator('.bubble.yo').count(); await page.locator('#chat-q').fill(q); await page.locator('#chat-q').press('Enter');
+    await page.waitForFunction(n => { const yo = document.querySelectorAll('.bubble.yo').length; return yo > n && !document.querySelector('.typing') && document.querySelectorAll('.bubble.bot').length >= yo; }, n, { timeout: 5000 });
+    return page.locator('.bubble.bot').last().innerText(); };
+  let a = await ask('¿Cuántos viajes hice este mes?'); console.log('  →', a.split('\n')[0]);
+  assert(/viaje/i.test(a) && /\d/.test(a), 'No respondió viajes: ' + a);
+  a = await ask('¿Quién me debe?'); console.log('  →', a.split('\n')[0]);
+  assert(a.includes('Agregados Lima') || a.includes('Constructora'), 'No respondió deudas: ' + a);
+  a = await ask('¿Cuánto gasté en peajes este mes?'); console.log('  →', a.split('\n')[0]);
+  assert(a.includes('57.00') || a.includes('S/'), 'No respondió gastos: ' + a);
+  a = await ask('combustible de la howo 1'); console.log('  →', a.split('\n')[0]);
+  assert(/gal/i.test(a), 'No respondió combustible: ' + a);
+  // desde la barra de inicio
+  await go('inicio'); await page.waitForTimeout(400);
+  await page.locator('#askbar').fill('último viaje'); await page.locator('#askbar').press('Enter'); await page.waitForTimeout(800);
+  assert((await page.evaluate(() => location.hash)).startsWith('#/asistente'), 'Barra de preguntas no abre el asistente');
+  assert(await page.locator('.bubble.yo').count() >= 1, 'Pregunta de la barra no se envió');
+  await shot('asistente');
+});
+
+await step(26, 'Botón + registra rápido y PDF listo para compartir', async () => {
+  await go('inicio'); await page.waitForTimeout(300);
+  await page.locator('[data-testid=fab]').click(); await page.waitForTimeout(300);
+  assert((await page.locator('.sheet').innerText()).includes('¿Qué quieres registrar?'), 'No abrió el registro rápido');
+  await shot('registro-rapido');
+  await page.locator('.sheet').getByRole('button', { name: 'Viaje', exact: true }).click(); await page.waitForTimeout(400);
+  assert((await page.evaluate(() => location.hash)) === '#/viajes/nuevo', 'No abrió nuevo viaje');
+  await page.evaluate(h => { location.hash = h; }, quoteHash); await page.waitForTimeout(1500);
+  const share = page.getByRole('button', { name: 'Compartir PDF' });
+  if (await share.count()) assert(await share.isEnabled(), 'PDF no quedó listo');
+  const href = await page.getByRole('link', { name: 'Enviar por WhatsApp' }).getAttribute('href');
+  assert(href && href.startsWith('https://wa.me/'), 'Enlace de WhatsApp no es un enlace real: ' + href);
 });
 
 await ctx.close();

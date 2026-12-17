@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Quote } from '../db';
 import { alive, getSetting, save } from '../data';
-import { Badge, Empty, F, Page, QuickClient, Search, UnitSelect, ask, back, go, toast, useClients, useForm, useUnitFilter } from '../ui/kit';
+import { Badge, Empty, F, Page, QuickClient, Search, UnitSelect, WaButton, ask, back, go, toast, useClients, useForm, useUnitFilter } from '../ui/kit';
 import { addDays, fdate, money, round2, today } from '../logic/format';
 import { calcQuote, nextQuoteNumber, quoteStatus, MODE_LABEL } from '../logic/ops';
-import { quotePdf, DEFAULT_COMPANY, type Company } from '../logic/pdf';
-import { openWhatsApp, quoteMessage, shareFile, download } from '../logic/whatsapp';
+import { loadPdf, quotePdf, DEFAULT_COMPANY, type Company } from '../logic/pdf';
+import { quoteMessage, shareFile, download } from '../logic/whatsapp';
 
 const ST: Record<string, string> = { borrador: 'Borrador', enviada: 'Enviada', aceptada: 'Aceptada', rechazada: 'Rechazada', vencida: 'Vencida' };
 
@@ -119,10 +119,17 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
 export function QuoteView({ id }: { id: string }) {
   const q = useLiveQuery(() => db.quotes.get(id), [id]);
   const company = useLiveQuery(() => getSetting<Company>('company', DEFAULT_COMPANY));
+  // El PDF se prepara al abrir: en iPhone "Compartir" solo funciona si se llama justo al tocar el botón.
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
+  const [pdfUrl, setPdfUrl] = useState('');
+  useEffect(() => {
+    if (!q || !company) return;
+    let url = '';
+    (async () => { await loadPdf(); const b = quotePdf(q, { ...DEFAULT_COMPANY, ...company }, q.unitId ? await db.units.get(q.unitId) : undefined); setPdfBlob(b); url = URL.createObjectURL(b); setPdfUrl(url); })();
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [q?.updatedAt, company]);
   if (!q || !company) return null;
   const s = quoteStatus(q);
-  const unitP = q.unitId ? db.units.get(q.unitId) : Promise.resolve(undefined);
-  const pdf = async () => quotePdf(q, { ...DEFAULT_COMPANY, ...company }, await unitP);
   const fname = `${q.number}-${q.clientName.replace(/\W+/g, '-')}.pdf`;
   const setStatus = async (status: Quote['status'], note?: string) => save('quotes', { ...q, status, history: [...q.history, { at: Date.now(), status, note }] });
   const ensureClient = async (): Promise<string> => {
@@ -150,14 +157,10 @@ export function QuoteView({ id }: { id: string }) {
       <h2 data-testid="qv-total">{money(q.total)}</h2>
       {q.convertedTo && <p><Badge k="ok">Convertida en {q.convertedTo.type}</Badge> <button className="btn small ghost" onClick={() => go((q.convertedTo!.type === 'viaje' ? 'viajes/' : 'alquileres/') + q.convertedTo!.id)}>Ver</button></p>}
       <div className="actions">
-        <button className="btn wa" onClick={async () => {
-          if (!q.clientWhatsapp) return toast('Agrega el WhatsApp del cliente (Editar)', 'bad');
-          openWhatsApp(q.clientWhatsapp, quoteMessage(q, company.name || 'P&R GROUP'));
-          if (q.status === 'borrador') await setStatus('enviada', 'Enviada por WhatsApp');
-        }}>Enviar por WhatsApp</button>
-        <button className="btn" onClick={async () => { const r = await shareFile(await pdf(), fname, quoteMessage(q, company.name)); if (r === 'shared' && q.status === 'borrador') await setStatus('enviada', 'PDF compartido'); if (r === 'downloaded') toast('PDF descargado: adjúntalo en WhatsApp'); }}>Compartir PDF</button>
-        <button className="btn" onClick={async () => download(await pdf(), fname)}>Descargar PDF</button>
-        <button className="btn" onClick={async () => { const b = await pdf(); window.open(URL.createObjectURL(b), '_blank'); }}>Ver PDF</button>
+        <WaButton number={q.clientWhatsapp} text={quoteMessage(q, company.name || 'P&R GROUP')} label="Enviar por WhatsApp" onSent={() => { if (q.status === 'borrador') setStatus('enviada', 'Enviada por WhatsApp'); }} />
+        <button className="btn" disabled={!pdfBlob} onClick={async () => { if (!pdfBlob) return; const r = await shareFile(pdfBlob, fname, quoteMessage(q, company.name)); if (r === 'shared' && q.status === 'borrador') await setStatus('enviada', 'PDF compartido'); if (r === 'downloaded') toast('PDF descargado: adjúntalo en WhatsApp'); }}>{pdfBlob ? 'Compartir PDF' : 'Preparando PDF…'}</button>
+        <button className="btn" disabled={!pdfBlob} onClick={() => pdfBlob && download(pdfBlob, fname)}>Descargar PDF</button>
+        {pdfUrl && <a className="btn" href={pdfUrl} target="_blank" rel="noopener">Ver PDF</a>}
       </div>
       <div className="actions">
         {s !== 'aceptada' && s !== 'rechazada' && <button className="btn primary" onClick={() => setStatus('aceptada', 'Aceptada por el cliente')}>Marcar aceptada</button>}

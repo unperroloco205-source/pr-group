@@ -43,3 +43,10 @@ export function validRuc(ruc: string): boolean {
   if (dv === 10) dv = 0; if (dv === 11) dv = 1;
   return dv === Number(ruc[10]);
 }
+
+/** Hora local actual HH:MM. */
+export function nowTime(d = new Date()): string { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+/** "dd/mm/aaaa hh:mm" a partir de fecha y hora guardadas. */
+export const fdt = (date?: string, time?: string) => fdate(date) + (time ? ' ' + time : '');
+/** Clave para ordenar por fecha y hora. */
+export const dtKey = (r: { date?: string; time?: string; createdAt?: number }) => `${r.date || ''} ${r.time || ''} ${String(r.createdAt || 0).padStart(15, '0')}`;

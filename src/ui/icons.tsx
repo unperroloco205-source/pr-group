@@ -1,0 +1,51 @@
+/** Íconos simples (trazo) para toda la app. */
+const P: Record<string, string> = {
+  home: 'M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5',
+  truck: 'M2 16V6h11v10M13 9h5l4 4v3h-9M6 19a2 2 0 1 0 0-.01M18 19a2 2 0 1 0 0-.01M2 16h2M8 16h8',
+  dump: 'M2 15 5 7h9l2 8M16 10h3l3 3v2h-6M6 19a2 2 0 1 0 0-.01M18 19a2 2 0 1 0 0-.01M2 15h20',
+  key: 'M15 7a4 4 0 1 1-3.9 5H3v3h3v2h3v-2h2.1A4 4 0 0 1 15 7Zm1.5 2.5h.01',
+  doc: 'M6 2h9l5 5v15H6ZM14 2v6h6M9 13h8M9 17h6',
+  quote: 'M6 2h9l5 5v15H6ZM14 2v6h6M9 12h3M9 16h8M15 12h2',
+  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-5-6.7',
+  user: 'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0',
+  money: 'M3 6h18v12H3ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 9v.01M18 15v.01',
+  fuel: 'M4 21V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v17M3 21h12M6 7h6v4H6ZM14 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V8l-3-3',
+  wrench: 'M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8 6.2 21l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4Z',
+  gauge: 'M12 14l4-4M3.5 17a9 9 0 1 1 17 0M12 14h.01',
+  receipt: 'M5 2v20l3-2 2 2 2-2 2 2 2-2 3 2V2l-3 2-2-2-2 2-2-2-2 2ZM9 8h6M9 12h6M9 16h4',
+  chart: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+  calendar: 'M3 5h18v16H3ZM3 10h18M8 3v4M16 3v4',
+  bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4ZM10 21h4',
+  check: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
+  alert: 'M12 3 2 20h20ZM12 10v4M12 17h.01',
+  chat: 'M21 12a8 8 0 0 1-11.8 7L3 21l2-5.6A8 8 0 1 1 21 12ZM8 11h.01M12 11h.01M16 11h.01',
+  plus: 'M12 5v14M5 12h14',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  backup: 'M12 3v12M7 10l5 5 5-5M4 17v3h16v-3',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z',
+  trash: 'M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15',
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3',
+  help: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01',
+  lock: 'M5 11h14v10H5ZM8 11V7a4 4 0 0 1 8 0v4',
+  send: 'M22 2 11 13M22 2l-7 20-4-9-9-4Z',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3',
+  cloudoff: 'M2 2l20 20M5.8 5.8A6 6 0 0 0 6 18h11M10 4.3A6 6 0 0 1 17.7 9 4.5 4.5 0 0 1 21 16',
+  clip: 'M21 11 12 20a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8',
+};
+export function Icon({ n, s = 22, className }: { n: keyof typeof P | string; s?: number; className?: string }) {
+  return <svg viewBox="0 0 24 24" width={s} height={s} className={className} aria-hidden="true"><path d={P[n] || P.doc} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+/** Logo P&R GROUP: volquete sobre fondo naranja. */
+export function Logo({ s = 40 }: { s?: number }) {
+  return <svg viewBox="0 0 64 64" width={s} height={s} aria-label="P&R GROUP" role="img">
+    <rect width="64" height="64" rx="15" fill="#f08000" />
+    <path d="M8 39 13 22h24l5 17Z" fill="#fff" />
+    <path d="M42 28h8l6 7v6H42Z" fill="#fff" />
+    <path d="M46 30.5h3.5l3.5 4H46Z" fill="#f08000" />
+    <rect x="6" y="39" width="51" height="4" rx="1.5" fill="#102a43" />
+    <circle cx="17" cy="47" r="5" fill="#102a43" /><circle cx="17" cy="47" r="2" fill="#fff" />
+    <circle cx="47" cy="47" r="5" fill="#102a43" /><circle cx="47" cy="47" r="2" fill="#fff" />
+    <text x="25" y="35" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontWeight="900" fontSize="11" fill="#102a43">P&amp;R</text>
+  </svg>;
+}

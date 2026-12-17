@@ -1,35 +1,59 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type DataTable, type Perm } from '../db';
 import { can, remove, save } from '../data';
 import { Attachments, ClientSelect, F, Page, UnitSelect, ask, back, toast, useForm } from '../ui/kit';
+import { fdatetime } from '../logic/format';
 
 export interface Fd {
   k: string; l: string;
-  t?: 'text' | 'number' | 'date' | 'select' | 'textarea' | 'unit' | 'unitg' | 'unitopt' | 'client' | 'files' | 'check' | 'tel' | 'email';
+  t?: 'text' | 'number' | 'date' | 'time' | 'select' | 'seg' | 'textarea' | 'unit' | 'unitg' | 'unitopt' | 'client' | 'files' | 'check' | 'tel' | 'email';
   o?: (string | [string, string])[]; req?: boolean; wide?: boolean; hint?: string | ((f: any) => string); perm?: Perm;
   show?: (f: any) => boolean; ro?: boolean; ph?: string;
+  /** campo opcional: va dentro de "Más datos" para que el formulario sea corto */
+  adv?: boolean;
+}
+
+function Field({ d, form }: { d: Fd; form: ReturnType<typeof useForm<any>> }) {
+  const { f, set, txt, numb } = form;
+  const hint = typeof d.hint === 'function' ? d.hint(f) : d.hint;
+  const opts = (d.o || []).map(o => Array.isArray(o) ? o : [o, o]) as [string, string][];
+  let input: ReactNode;
+  switch (d.t) {
+    case 'number': input = <input {...numb(d.k)} required={d.req} readOnly={d.ro} placeholder={d.ph} className={d.ro ? 'total-in' : ''} />; break;
+    case 'date': input = <input type="date" {...txt(d.k)} required={d.req} />; break;
+    case 'time': input = <input type="time" {...txt(d.k)} required={d.req} />; break;
+    case 'textarea': input = <textarea rows={3} {...txt(d.k)} placeholder={d.ph} />; break;
+    case 'select': input = <select {...txt(d.k)} required={d.req}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>; break;
+    case 'seg': input = <div className="seg" role="radiogroup" id={'f-' + d.k}>{opts.map(([v, l]) => <button type="button" role="radio" aria-checked={f[d.k] === v} key={v} className={f[d.k] === v ? 'on' : ''} onClick={() => set(d.k, v)} data-v={v}>{l}</button>)}</div>; break;
+    case 'unit': case 'unitg': case 'unitopt': input = <UnitSelect value={f[d.k]} onChange={v => set(d.k, v)} allowGeneral={d.t === 'unitg'} required={d.t !== 'unitopt'} />; break;
+    case 'client': input = <ClientSelect value={f[d.k]} onChange={v => set(d.k, v)} />; break;
+    case 'check': return <label className="check wide"><input type="checkbox" checked={!!f[d.k]} onChange={e => set(d.k, e.target.checked)} name={d.k} /> {d.l}</label>;
+    case 'files': return <div className="wide"><Attachments ids={f[d.k]} onChange={ids => set(d.k, ids)} label={d.l} /></div>;
+    default: input = <input type={d.t === 'tel' ? 'tel' : d.t === 'email' ? 'email' : 'text'} {...txt(d.k)} required={d.req} readOnly={d.ro} placeholder={d.ph} inputMode={d.t === 'tel' ? 'tel' : undefined} />;
+  }
+  return <F label={d.l + (d.req ? ' *' : '')} hint={hint} wide={d.wide || d.t === 'textarea' || d.t === 'seg'}>{input}</F>;
 }
 
 export function Fields({ schema, form }: { schema: Fd[]; form: ReturnType<typeof useForm<any>> }) {
-  const { f, set, txt, numb } = form;
-  return <div className="grid">
-    {schema.filter(d => (!d.perm || can(d.perm)) && (!d.show || d.show(f))).map(d => {
-      const hint = typeof d.hint === 'function' ? d.hint(f) : d.hint;
-      let input: ReactNode;
-      switch (d.t) {
-        case 'number': input = <input {...numb(d.k)} required={d.req} readOnly={d.ro} placeholder={d.ph} />; break;
-        case 'date': input = <input type="date" {...txt(d.k)} required={d.req} />; break;
-        case 'textarea': input = <textarea rows={3} {...txt(d.k)} placeholder={d.ph} />; break;
-        case 'select': input = <select {...txt(d.k)} required={d.req}>{d.o!.map(o => Array.isArray(o) ? <option key={o[0]} value={o[0]}>{o[1]}</option> : <option key={o}>{o}</option>)}</select>; break;
-        case 'unit': case 'unitg': case 'unitopt': input = <UnitSelect value={f[d.k]} onChange={v => set(d.k, v)} allowGeneral={d.t === 'unitg'} required={d.t !== 'unitopt'} />; break;
-        case 'client': input = <ClientSelect value={f[d.k]} onChange={v => set(d.k, v)} />; break;
-        case 'check': return <label key={d.k} className="check wide"><input type="checkbox" checked={!!f[d.k]} onChange={e => set(d.k, e.target.checked)} name={d.k} /> {d.l}</label>;
-        case 'files': return <div className="wide" key={d.k}><Attachments ids={f[d.k]} onChange={ids => set(d.k, ids)} label={d.l} /></div>;
-        default: input = <input type={d.t === 'tel' ? 'tel' : d.t === 'email' ? 'email' : 'text'} {...txt(d.k)} required={d.req} readOnly={d.ro} placeholder={d.ph} inputMode={d.t === 'tel' ? 'tel' : undefined} />;
-      }
-      return <F key={d.k} label={d.l + (d.req ? ' *' : '')} hint={hint} wide={d.wide || d.t === 'textarea'}>{input}</F>;
-    })}
-  </div>;
+  const vis = schema.filter(d => (!d.perm || can(d.perm)) && (!d.show || d.show(form.f)));
+  const main = vis.filter(d => !d.adv), adv = vis.filter(d => d.adv);
+  return <>
+    <div className="grid">{main.map(d => <Field key={d.k} d={d} form={form} />)}</div>
+    {adv.length > 0 && <details className="more" open={adv.some(d => form.f[d.k] !== undefined && form.f[d.k] !== '' && !(Array.isArray(form.f[d.k]) && !form.f[d.k].length))}>
+      <summary>Más datos (opcional)</summary>
+      <div className="grid">{adv.map(d => <Field key={d.k} d={d} form={form} />)}</div>
+    </details>}
+  </>;
+}
+
+/** "Registrado el … por …" con fecha y hora. */
+export function Stamp({ r }: { r: any }) {
+  const users = useLiveQuery(() => db.users.toArray()) || [];
+  if (!r?.createdAt) return null;
+  const n = (id?: string) => users.find(u => u.id === id)?.name || '';
+  return <p className="stamp">Registrado el {fdatetime(r.createdAt)}{r.createdBy ? ' por ' + n(r.createdBy) : ''}
+    {r.updatedAt && r.updatedAt - r.createdAt > 1000 ? ` · modificado el ${fdatetime(r.updatedAt)}${r.updatedBy ? ' por ' + n(r.updatedBy) : ''}` : ''}</p>;
 }
 
 export function CrudForm({ table, id, title, schema, defaults = {}, compute, onSave, validate, extra, canDelete = true, onDelete }: {
@@ -39,22 +63,26 @@ export function CrudForm({ table, id, title, schema, defaults = {}, compute, onS
 }) {
   const form = useForm<any>({ ...defaults });
   const [loaded, setLoaded] = useState(!id);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { if (id) (db as any)[table].get(id).then((r: any) => { if (r) form.setF(r); setLoaded(true); }); }, [id]);
   useEffect(() => { if (compute && loaded) { const c = compute(form.f); if (c && Object.keys(c).some(k => c[k] !== form.f[k])) form.setF({ ...form.f, ...c }); } }, [JSON.stringify(form.f), loaded]);
   if (!loaded) return null;
   return <Page title={(id ? 'Editar ' : 'Nuevo: ') + title}>
     <form className="card form" onSubmit={async e => {
       e.preventDefault();
+      if (busy) return;
       const err = validate?.(form.f);
       if (err) return toast(err, 'bad');
+      setBusy(true);
       try {
         if (onSave) await onSave(form.f); else await save(table, form.f);
-        toast('Guardado');
+        toast('Guardado ✓');
         back();
-      } catch (er: any) { toast(er.message || 'Error al guardar', 'bad'); }
+      } catch (er: any) { toast(er.message || 'Error al guardar', 'bad'); setBusy(false); }
     }}>
       <Fields schema={schema} form={form} />
       {extra?.(form.f, form.set as any)}
+      {id && <Stamp r={form.f} />}
       <div className="row end sticky-actions">
         {id && canDelete && <button type="button" className="btn danger ghost" onClick={async () => {
           if (!await ask('¿Eliminar este registro? Podrás recuperarlo desde la Papelera.', 'Eliminar')) return;
@@ -64,7 +92,7 @@ export function CrudForm({ table, id, title, schema, defaults = {}, compute, onS
         }}>Eliminar</button>}
         <div className="grow" />
         <button type="button" className="btn ghost" onClick={back}>Cancelar</button>
-        <button type="submit" className="btn primary">Guardar</button>
+        <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </form>
   </Page>;

@@ -10,9 +10,10 @@ export function waNumber(n?: string): string {
   return d;
 }
 
+/** Enlace oficial wa.me. Sin número abre WhatsApp para elegir el contacto. */
 export function waLink(number: string | undefined, text: string) {
   const n = waNumber(number);
-  return `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
+  return `https://wa.me/${n.length >= 8 ? n : ''}?text=${encodeURIComponent(text)}`;
 }
 
 export function openWhatsApp(number: string | undefined, text: string) {

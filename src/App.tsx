@@ -7,6 +7,8 @@ import { Overlays, useRoute, go, useUnitFilter, useUnits, toast } from './ui/kit
 import { activeAlerts, fireNotifications } from './logic/notify';
 import { Router } from './pages/router';
 import { today } from './logic/format';
+import { Icon, Logo } from './ui/icons';
+import { QuickAdd } from './pages/home';
 
 function useSession() {
   const [u, setU] = useState(session.user);
@@ -27,7 +29,7 @@ function Setup() {
   const [company, setCompany] = useState('P&R GROUP');
   return <div className="lock">
     <div className="lock-card">
-      <div className="logo">P&R</div>
+      <div className="logo-wrap"><Logo s={72} /></div>
       <h1>Bienvenido a P&R GROUP</h1>
       <p>Primera configuración de este dispositivo. Los datos se guardan en este equipo y funcionan sin Internet.</p>
       <form onSubmit={async e => {
@@ -64,7 +66,7 @@ function Lock({ users }: { users: User[] }) {
   const press = (d: string) => { const p = (pin + d).slice(0, 8); setPin(p); setErr(''); };
   return <div className="lock">
     <div className="lock-card">
-      <div className="logo">P&R</div>
+      <div className="logo-wrap"><Logo s={72} /></div>
       <h1>P&R GROUP</h1>
       {users.length > 1 && <select value={u?.id} onChange={e => { setUid(e.target.value); setPin(''); }} aria-label="Usuario">
         {users.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -94,35 +96,37 @@ function Header() {
   useEffect(() => { const a = () => setOnline(true), b = () => setOnline(false); addEventListener('online', a); addEventListener('offline', b); return () => { removeEventListener('online', a); removeEventListener('offline', b); }; }, []);
   useEffect(() => { if (f !== 'all' && units.length && !units.find(u => u.id === f)) setF('all'); }, [units.length]);
   return <header className="top">
-    <button className="brand" onClick={() => go('inicio')}>P&R</button>
+    <button className="brand" onClick={() => go('inicio')} aria-label="Inicio"><Logo s={34} /><span>P&R GROUP</span></button>
     <select className="unit-filter" aria-label="Unidad" value={f} onChange={e => setF(e.target.value)} data-testid="unit-filter">
       {(session.user?.role === 'admin' || !session.user?.unitIds?.length) && <option value="all">Toda la flota</option>}
       {units.map(u => <option key={u.id} value={u.id}>{u.code}</option>)}
     </select>
     <div className="grow" />
-    <span className={'net ' + (online ? 'on' : 'off')} title={online ? 'Con Internet' : 'Sin Internet: todo se guarda en el equipo'}>{online ? 'En línea' : 'Sin Internet'}</span>
+    <span className={'net ' + (online ? 'on' : 'off')} title={online ? 'Con Internet' : 'Sin Internet: todo se guarda en el equipo'}><i />{online ? 'En línea' : 'Sin Internet'}</span>
     <button className="bell" aria-label="Notificaciones" onClick={() => go('notificaciones')}>
-      <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22Zm7-6V11a7 7 0 0 0-5.5-6.84V3a1.5 1.5 0 0 0-3 0v1.16A7 7 0 0 0 5 11v5l-2 2v1h18v-1Z" /></svg>
+      <Icon n="bell" s={24} />
       {!!unread && <i data-testid="bell-count">{unread}</i>}
     </button>
   </header>;
 }
 
 const NAV = [
-  { k: 'inicio', l: 'Inicio', d: 'M3 11 12 3l9 8v10h-6v-6H9v6H3Z' },
-  { k: 'operaciones', l: 'Operaciones', d: 'M3 16V7h11v9M14 10h4l3 3v3h-7M6.5 19a1.8 1.8 0 1 0 0-.01M17.5 19a1.8 1.8 0 1 0 0-.01' },
-  { k: 'cobranzas', l: 'Cobranzas', d: 'M3 6h18v12H3ZM3 10h18M7 15h4', perm: 'cobranzas' },
-  { k: 'flota', l: 'Flota', d: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z' },
-  { k: 'mas', l: 'Más', d: 'M4 6h16M4 12h16M4 18h16' },
+  { k: 'inicio', l: 'Inicio', i: 'home' },
+  { k: 'cobranzas', l: 'Cobros', i: 'money', perm: 'cobranzas' },
+  { k: '+', l: 'Registrar', i: 'plus' },
+  { k: 'flota', l: 'Flota', i: 'truck' },
+  { k: 'mas', l: 'Más', i: 'menu' },
 ];
 const SECTION: Record<string, string> = {
-  viajes: 'operaciones', alquileres: 'operaciones', cotizaciones: 'operaciones', clientes: 'operaciones',
+  viajes: 'inicio', alquileres: 'inicio', cotizaciones: 'inicio', clientes: 'inicio', operaciones: 'inicio', asistente: 'inicio',
   unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
+  gastos: 'mas', reportes: 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
 };
 
 export default function App() {
   const user = useSession();
   const route = useRoute();
+  const [quick, setQuick] = useState(false);
   const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => u.active).sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || a.createdAt - b.createdAt));
   // bloqueo por inactividad (5 min)
   useEffect(() => {
@@ -149,13 +153,13 @@ export default function App() {
   const sec = SECTION[route[0]] || route[0];
   return <div className="app">
     <Header />
-    <main><Router route={route} /></main>
+    <main key={route[0]}><Router route={route} /></main>
     <nav className="bottom">
-      {NAV.filter(n => !n.perm || can(n.perm as any)).map(n => <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}>
-        <svg viewBox="0 0 24 24" width="22" height="22"><path d={n.d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" /></svg>
-        <span>{n.l}</span>
-      </button>)}
+      {NAV.filter(n => !n.perm || can(n.perm as any)).map(n => n.k === '+'
+        ? <button key="+" className="fab" aria-label="Registrar" data-testid="fab" onClick={() => setQuick(true)}><span><Icon n="plus" s={30} /></span></button>
+        : <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}><Icon n={n.i} s={24} /><span>{n.l}</span></button>)}
     </nav>
+    {quick && <QuickAdd onClose={() => setQuick(false)} />}
     <Overlays />
     <span hidden data-today={today()} />
   </div>;

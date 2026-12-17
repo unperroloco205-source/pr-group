@@ -189,6 +189,7 @@ export function Backups() {
   const counts = useLiveQuery(async () => Promise.all(DATA_TABLES.map(async t => [t, await db.table(t).count()] as const))) || [];
   const [mode, setMode] = useState<'combinar' | 'reemplazar'>('combinar');
   const [busy, setBusy] = useState(false);
+  const [bk, setBk] = useState<Blob | null>(null);
   const storage = useLiveQuery(async () => { try { const e = await navigator.storage?.estimate(); const p = await navigator.storage?.persisted?.(); return { used: e?.usage || 0, persisted: p }; } catch { return null; } });
   const fname = () => `PRGROUP-copia-${today()}-${new Date().toTimeString().slice(0, 5).replace(':', '')}.json`;
   return <Page title="Copias de seguridad">
@@ -197,7 +198,8 @@ export function Backups() {
       <p className="muted">Guarda TODO (registros, fotos, documentos, historial) en un archivo. Guárdalo en Drive, en tu correo o envíalo por WhatsApp a ti mismo. Última copia: {last ? fdatetime(last) : 'nunca'}.</p>
       <div className="actions">
         <button className="btn primary" onClick={async () => { download(await exportBackup(), fname()); toast('Copia descargada'); }}>Descargar copia</button>
-        <button className="btn" onClick={async () => { await shareFile(await exportBackup(), fname()); }}>Compartir copia</button>
+        {!bk ? <button className="btn" onClick={async () => setBk(await exportBackup())}>Preparar para compartir</button>
+          : <button className="btn wa" onClick={async () => { const r = await shareFile(bk, fname()); if (r !== 'cancelled') setBk(null); }}>Compartir copia (WhatsApp, Drive…)</button>}
       </div>
     </div>
     <div className="card">

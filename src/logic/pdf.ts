@@ -1,5 +1,13 @@
-import { jsPDF } from 'jspdf';
-import autoTable from 'jspdf-autotable';
+// jsPDF se carga solo cuando hace falta, para que la app abra más rápido.
+type JsPDF = import('jspdf').jsPDF;
+let mod: { jsPDF: typeof import('jspdf').jsPDF; autoTable: typeof import('jspdf-autotable').default } | null = null;
+export async function loadPdf() {
+  if (!mod) { const [a, b] = await Promise.all([import('jspdf'), import('jspdf-autotable')]); mod = { jsPDF: a.jsPDF, autoTable: b.default }; }
+  return mod;
+}
+export const pdfReady = () => !!mod;
+const jsPDF = function (this: any, o: any) { if (!mod) throw new Error('PDF no cargado'); return new mod.jsPDF(o); } as unknown as new (o: any) => JsPDF;
+const autoTable = (d: any, o: any) => mod!.autoTable(d, o);
 import type { Quote, Unit } from '../db';
 import { fdate, money, today } from './format';
 import { calcQuote, MODE_LABEL } from './ops';
@@ -14,7 +22,7 @@ const NAVY: [number, number, number] = [16, 42, 67];
 const ORANGE: [number, number, number] = [240, 128, 0];
 
 /** Logo vectorial P&R GROUP (si no hay logo propio cargado). */
-function drawLogo(doc: jsPDF, x: number, y: number) {
+function drawLogo(doc: JsPDF, x: number, y: number) {
   doc.setFillColor(...ORANGE); doc.roundedRect(x, y, 26, 26, 3, 3, 'F');
   doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
   doc.text('P&R', x + 13, y + 13, { align: 'center' });
@@ -24,7 +32,7 @@ function drawLogo(doc: jsPDF, x: number, y: number) {
   doc.setFillColor(...NAVY); doc.circle(x + 8, y + 21.5, 1.6, 'F'); doc.circle(x + 19, y + 21.5, 1.6, 'F');
 }
 
-function header(doc: jsPDF, c: Company, title: string, sub: string) {
+function header(doc: JsPDF, c: Company, title: string, sub: string) {
   const W = doc.internal.pageSize.getWidth();
   doc.setFillColor(...NAVY); doc.rect(0, 0, W, 38, 'F');
   if (c.logo) { try { doc.addImage(c.logo, 14, 6, 26, 26); } catch { drawLogo(doc, 14, 6); } }

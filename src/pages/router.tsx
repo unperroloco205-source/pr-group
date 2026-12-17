@@ -9,6 +9,7 @@ import { QuoteForm, QuoteView, Quotes } from './quotes';
 import { DocForm, DocList, ExpenseForm, ExpenseList, Fleet, FuelForm, FuelList, HourForm, HourList, MaintForm, MaintList, PlanForm, UnitDetail, UnitForm } from './fleet';
 import { ChecklistForm, ChecklistList, IncidentForm, IncidentList } from './checklist';
 import { Reports } from './reports';
+import { Assistant } from './assistant';
 import { Backups, Calendar, Help, History, Logout, Notifications, Settings, Trash, UserForm, Users } from './system';
 
 const prefill = () => { try { const p = JSON.parse(sessionStorage.getItem('prefill') || 'null'); sessionStorage.removeItem('prefill'); return p; } catch { return null; } };
@@ -73,6 +74,7 @@ export function Router({ route }: { route: string[] }) {
     case 'papelera': return <Trash />;
     case 'historial': return <History />;
     case 'ayuda': return <Help />;
+    case 'asistente': return <Assistant key={a || ''} initial={a} />;
     case 'salir': return <Logout />;
     default: return <Page title="No encontrado"><Empty>Esta página no existe.</Empty></Page>;
   }

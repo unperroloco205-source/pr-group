@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Receivable } from '../db';
 import { alive, getSetting, remove, save } from '../data';
-import { Attachments, Badge, Empty, F, Kpi, Page, Search, Sheet, ask, byUnit, go, toast, useClientName, useUnitFilter, useUnitName, useForm } from '../ui/kit';
+import { Attachments, Badge, Empty, F, Kpi, Page, Search, Sheet, ask, byUnit, go, toast, useClientName, useUnitFilter, useUnitName, useForm, WaButton } from '../ui/kit';
 import { CrudForm, type Fd } from './crud';
-import { addDays, fdate, fdatetime, money, round2, today } from '../logic/format';
+import { addDays, fdate, fdatetime, fdt, money, nowTime, round2, today } from '../logic/format';
 import { info, schedule, STATUS_LABEL, type RStatus, type RInfo } from '../logic/receivables';
-import { debtMessage, openWhatsApp, download } from '../logic/whatsapp';
+import { debtMessage, download } from '../logic/whatsapp';
 import { buildIcs } from '../logic/ics';
 import { DEFAULT_COMPANY } from '../logic/pdf';
 
@@ -61,7 +61,7 @@ export function Debts({ clientId }: { clientId?: string }) {
 }
 
 function PaymentSheet({ row, onClose, full }: { row: Row; onClose: () => void; full?: boolean }) {
-  const { f, txt, numb, set } = useForm<any>({ date: today(), amount: full ? row.i.balance : '', method: 'Efectivo', reference: '', attachmentIds: [] });
+  const { f, txt, numb, set } = useForm<any>({ date: today(), time: nowTime(), amount: full ? row.i.balance : '', method: 'Efectivo', reference: '', attachmentIds: [] });
   return <Sheet title={full ? 'Marcar como pagado' : 'Registrar abono'} onClose={onClose}>
     <p className="muted">Saldo actual: <b>{money(row.i.balance)}</b></p>
     <form onSubmit={async e => {
@@ -69,13 +69,14 @@ function PaymentSheet({ row, onClose, full }: { row: Row; onClose: () => void; f
       const amt = round2(Number(f.amount));
       if (!(amt > 0)) return toast('Ingresa un monto mayor a cero', 'bad');
       if (amt > row.i.balance + 0.001) return toast(`El abono no puede superar el saldo (${money(row.i.balance)})`, 'bad');
-      await save('payments', { receivableId: row.r.id, clientId: row.r.clientId, unitId: row.r.unitId, date: f.date, amount: amt, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds } as any);
+      await save('payments', { receivableId: row.r.id, clientId: row.r.clientId, unitId: row.r.unitId, date: f.date, time: f.time, amount: amt, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds } as any);
       toast(amt >= row.i.balance ? 'Deuda pagada por completo' : `Abono registrado. Nuevo saldo ${money(row.i.balance - amt)}`);
       onClose();
     }}>
       <div className="grid">
         <F label="Monto (S/)"><input {...numb('amount')} autoFocus required /></F>
         <F label="Fecha"><input type="date" {...txt('date')} required /></F>
+        <F label="Hora"><input type="time" {...txt('time')} /></F>
         <F label="Medio de pago"><select {...txt('method')}>{['Efectivo', 'Transferencia', 'Yape', 'Plin', 'Depósito', 'Cheque', 'Otro'].map(m => <option key={m}>{m}</option>)}</select></F>
         <F label="N° operación / referencia"><input {...txt('reference')} /></F>
       </div>
@@ -120,10 +121,6 @@ export function DebtDetail({ id }: { id: string }) {
   const { r, i, c } = d;
   const row = { r, i };
   const sched = schedule(r, d.extra);
-  const wa = () => {
-    if (!c?.whatsapp) return toast('El cliente no tiene WhatsApp registrado', 'bad');
-    openWhatsApp(c.whatsapp, debtMessage(r, c, i.balance, company?.name || 'P&R GROUP', i.status === 'vencida'));
-  };
   const ics = () => {
     const evs = sched.filter(a => a.date >= today()).map(a => ({ uid: a.key.replace(/[@]/g, '-'), date: a.date, title: `Cobrar ${money(i.balance)} a ${c?.name}`, description: `${a.label}. ${r.description}. Vence ${fdate(r.dueDate)}`, alarmsMinutesBefore: [0] }));
     if (!evs.length) return toast('No quedan alarmas futuras para esta deuda', 'warn');
@@ -144,7 +141,7 @@ export function DebtDetail({ id }: { id: string }) {
       <div className="actions">
         {i.balance > 0 && <button className="btn primary" onClick={() => setSheet('pay')}>Registrar abono</button>}
         {i.balance > 0 && <button className="btn" onClick={() => setSheet('full')}>Marcar pagado</button>}
-        <button className="btn wa" onClick={wa}>WhatsApp</button>
+        <WaButton number={c?.whatsapp} text={debtMessage(r, c, i.balance, company?.name || 'P&R GROUP', i.status === 'vencida')} />
         {i.balance > 0 && <button className="btn" onClick={() => setSheet('resch')}>Reprogramar</button>}
         <button className="btn" onClick={() => setSheet('alarms')}>Alarmas</button>
         {i.balance > 0 && <button className="btn" onClick={ics}>Al calendario</button>}
@@ -163,7 +160,7 @@ export function DebtDetail({ id }: { id: string }) {
       <h3>Abonos</h3>
       {!d.alive.length && <p className="muted">Sin abonos.</p>}
       <div className="list">{d.alive.map(p => <div className="item" key={p.id}>
-        <div><b>{money(p.amount)}</b><small>{fdate(p.date)} · {p.method}{p.reference ? ' · ' + p.reference : ''}</small>
+        <div><b>{money(p.amount)}</b><small>{fdt(p.date, p.time)} · {p.method}{p.reference ? ' · ' + p.reference : ''}</small>
           {!!p.attachmentIds?.length && <Attachments ids={p.attachmentIds} readOnly label="Comprobante" />}</div>
         <button className="btn small danger ghost" onClick={async () => { if (await ask(`¿Anular el abono de ${money(p.amount)}? Quedará en la papelera y en el historial.`, 'Anular')) { await remove('payments', p.id, 'Abono anulado'); toast('Abono anulado'); } }}>Anular</button>
       </div>)}</div>

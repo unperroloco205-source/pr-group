@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Unit, type Client } from '../db';
 import { addFiles, alive, canUnit, remove, save, session } from '../data';
+import { waLink } from '../logic/whatsapp';
 
 // ---------- router por hash ----------
 export function useRoute(): string[] {
@@ -195,4 +196,16 @@ export function Kpi({ label, value, k, onClick }: { label: string; value: ReactN
 
 export function Search({ value, onChange, placeholder = 'Buscar…' }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   return <input className="search" type="search" placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} />;
+}
+
+/**
+ * Botón de WhatsApp como enlace real (<a href>): en iPhone, sobre todo con la app instalada,
+ * un clic simulado por código no abre WhatsApp; un enlace que la persona toca sí.
+ */
+export function WaButton({ number, text, label = 'WhatsApp', onSent, className = 'btn wa' }: { number?: string; text: string; label?: string; onSent?: () => void; className?: string }) {
+  return <a className={className} href={waLink(number, text)} target="_blank" rel="noopener noreferrer" data-testid="wa-link"
+    onClick={() => { if (!number) toast('Sin número guardado: elige el contacto en WhatsApp', 'warn'); onSent?.(); }}>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7a11.5 11.5 0 0 1-4.6-4.1c-.3-.5-1-1.5-1-2.8s.7-2 1-2.3c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.7-.1l.9-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.3.1.2.1.7-.1 1.3Z"/></svg>
+    {label}
+  </a>;
 }

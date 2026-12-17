@@ -4,7 +4,7 @@ import { db, type DataTable, type MaintPlan } from '../db';
 import { alive, can, save } from '../data';
 import { Badge, Empty, Page, Search, ask, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
 import { CrudForm, type Fd } from './crud';
-import { fdate, money, num, round2, today } from '../logic/format';
+import { dtKey, fdate, fdt, money, num, nowTime, round2, today } from '../logic/format';
 import { docAlerts, fuelStats, logHourmeter, planStatus } from '../logic/ops';
 import { unitProfit } from './reports';
 
@@ -17,7 +17,7 @@ export function SimpleList<T = any>({ table, title, newPath, path, render, sortK
   const [q, setQ] = useState('');
   const rows: any[] = useLiveQuery(async () => byUnit(alive(await db.table(table).toArray() as any[]), uf), [uf, table]) || [];
   const list = rows.filter(r => !q || (filter ? filter(r, q.toLowerCase()) : JSON.stringify(r).toLowerCase().includes(q.toLowerCase())))
-    .sort((a: any, b: any) => String(b[sortKey] || '').localeCompare(String(a[sortKey] || '')) || b.createdAt - a.createdAt);
+    .sort((a: any, b: any) => sortKey === 'date' ? dtKey(b).localeCompare(dtKey(a)) : String(b[sortKey] || '').localeCompare(String(a[sortKey] || '')) || b.createdAt - a.createdAt);
   return <Page title={title} actions={<button className="btn primary" onClick={() => go(newPath)}>+ Nuevo</button>}>
     {top?.(rows)}
     <Search value={q} onChange={setQ} />
@@ -106,23 +106,23 @@ export function FuelList() {
       {can('precios') && <div><span>Gasto</span><b>{money(rows.reduce((a: number, r: any) => a + r.total, 0))}</b></div>}
       <div><span>Prom. gal/h</span><b>{(() => { const s = stats.filter(x => x.gph); const u = s.reduce((a, x) => a + (x.used || 0), 0), h = s.reduce((a, x) => a + (x.hours || 0), 0); return h ? num(u / h) : '—'; })()}</b></div>
     </div>}
-    render={(r: any) => { const s = stats.find(x => x.id === r.id); return { t: `${num(r.gallons)} gal · ${un(r.unitId)}`, s: `${fdate(r.date)}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.leftover != null && r.leftover !== '' ? ' · sobrante ' + num(r.leftover) + ' gal' : ''}${s?.gph ? ' · ' + num(s.gph) + ' gal/h' : ''}${r.station ? ' · ' + r.station : ''}`, r: can('precios') && <b>{money(r.total)}</b> }; }} />;
+    render={(r: any) => { const s = stats.find(x => x.id === r.id); return { t: `${num(r.gallons)} gal · ${un(r.unitId)}`, s: `${fdt(r.date, r.time)}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.leftover != null && r.leftover !== '' ? ' · sobrante ' + num(r.leftover) + ' gal' : ''}${s?.gph ? ' · ' + num(s.gph) + ' gal/h' : ''}${r.station ? ' · ' + r.station : ''}`, r: can('precios') && <b>{money(r.total)}</b> }; }} />;
 }
 const fuelSchema: Fd[] = [
-  { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
+  { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
   { k: 'hourmeter', l: 'Horómetro al cargar', t: 'number' },
   { k: 'leftover', l: 'Sobrante en tanque antes de cargar (gal)', t: 'number', hint: 'Sirve para calcular el consumo real' },
   { k: 'gallons', l: 'Galones cargados', t: 'number', req: true },
   { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'number', perm: 'precios' },
   { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios' },
-  { k: 'station', l: 'Grifo / proveedor' }, { k: 'receipt', l: 'N° comprobante' },
-  { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+  { k: 'station', l: 'Grifo / proveedor', adv: true }, { k: 'receipt', l: 'N° comprobante', adv: true },
+  { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 export function FuelForm({ id }: { id?: string }) {
-  return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={fuelSchema} defaults={{ date: today(), gallons: '', pricePerGallon: '', total: 0 }}
+  return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={fuelSchema} defaults={{ date: today(), time: nowTime(), gallons: '', pricePerGallon: '', total: 0 }}
     compute={f => ({ total: round2((Number(f.gallons) || 0) * (Number(f.pricePerGallon) || 0)) })}
     validate={f => !(Number(f.gallons) > 0) ? 'Ingresa los galones' : null}
-    onSave={async f => { await save('fuel', f); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible'); }} />;
+    onSave={async f => { await save('fuel', f); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible', undefined, f.time); }} />;
 }
 
 // ================= MANTENIMIENTO =================
@@ -142,26 +142,26 @@ export function MaintList() {
         <div className="right"><Badge k={s.level}>{s.level === 'ok' ? 'Al día' : s.level === 'warn' ? 'Próximo' : 'Toca ahora'}</Badge>{s.leftH !== undefined && <small>{s.leftH > 0 ? `faltan ${num(s.leftH)} h` : `pasado ${num(-s.leftH)} h`}</small>}</div>
       </button>)}</div>
     </div>}
-    render={(r: any) => ({ t: r.description, s: `${fdate(r.date)} · ${un(r.unitId)} · ${r.kind}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.workshop ? ' · ' + r.workshop : ''}`, r: <>{can('precios') && <b>{money(r.cost)}</b>}<Badge k={r.status === 'realizado' ? 'ok' : 'warn'}>{r.status}</Badge></> })} />;
+    render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.kind}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.workshop ? ' · ' + r.workshop : ''}`, r: <>{can('precios') && <b>{money(r.cost)}</b>}<Badge k={r.status === 'realizado' ? 'ok' : 'warn'}>{r.status}</Badge></> })} />;
 }
 
 export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
   const units = useUnits();
   const plans = useLiveQuery(async () => alive(await db.plans.toArray())) || [];
   const schema: Fd[] = [
-    { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
+    { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
     { k: 'kind', l: 'Tipo', t: 'select', o: [['preventivo', 'Preventivo'], ['correctivo', 'Correctivo']] },
     { k: 'status', l: 'Estado', t: 'select', o: [['realizado', 'Realizado'], ['programado', 'Programado']] },
     { k: 'hourmeter', l: 'Horómetro', t: 'number', req: true }, { k: 'description', l: 'Trabajo realizado', req: true, wide: true },
     { k: 'planId', l: 'Plan preventivo que reinicia', t: 'select', o: [['', 'Ninguno'], ...plans.map(p => [p.id, p.name + ' · ' + (units.find(u => u.id === p.unitId)?.code || '')] as [string, string])] },
-    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: 'precios' }, { k: 'workshop', l: 'Taller / mecánico' },
-    { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: 'precios' }, { k: 'workshop', l: 'Taller / mecánico', adv: true },
+    { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
   ];
-  return <CrudForm table="maintenance" id={id} title="Mantenimiento" schema={schema} defaults={{ date: today(), kind: 'preventivo', status: 'realizado', cost: 0, planId: '', ...prefill }}
+  return <CrudForm table="maintenance" id={id} title="Mantenimiento" schema={schema} defaults={{ date: today(), time: nowTime(), kind: 'preventivo', status: 'realizado', cost: 0, planId: '', ...prefill }}
     validate={f => f.planId && plans.find(p => p.id === f.planId)?.unitId !== f.unitId ? 'El plan elegido es de otra unidad' : null}
     onSave={async f => {
       const m = await save('maintenance', f);
-      if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento');
+      if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento', undefined, f.time);
       if (f.planId && f.status === 'realizado') { const p = await db.plans.get(f.planId); if (p) await save('plans', { ...p, lastHourmeter: f.hourmeter, lastDate: f.date }); }
       if (f.incidentId) { const i = await db.incidents.get(f.incidentId); if (i) await save('incidents', { ...i, maintenanceId: m.id, status: f.status === 'realizado' ? 'cerrada' : 'en_mantenimiento' }); }
     }} />;
@@ -182,16 +182,16 @@ export function PlanForm({ id }: { id?: string }) {
 export function HourList() {
   const un = useUnitName();
   return <SimpleList table="hourlogs" title="Horómetro" newPath="horometro/nuevo" path="horometro/"
-    render={(r: any) => ({ t: `${num(r.value)} h · ${un(r.unitId)}`, s: `${fdate(r.date)}${r.source ? ' · desde ' + r.source : ''}${r.note ? ' · ' + r.note : ''}` })} />;
+    render={(r: any) => ({ t: `${num(r.value)} h · ${un(r.unitId)}`, s: `${fdt(r.date, r.time)}${r.source ? ' · desde ' + r.source : ''}${r.note ? ' · ' + r.note : ''}` })} />;
 }
 export function HourForm({ id }: { id?: string }) {
-  return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" defaults={{ date: today() }}
-    schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true }]}
+  return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" defaults={{ date: today(), time: nowTime() }}
+    schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true }]}
     onSave={async f => {
       const u = await db.units.get(f.unitId);
       if (!f.id && u && f.value < u.hourmeter && !(await ask(`La lectura (${f.value}) es menor que la actual (${u.hourmeter}). ¿Guardar igual?`))) throw new Error('Cancelado');
       if (f.id) { await save('hourlogs', f); const max = Math.max(...alive(await db.hourlogs.where('unitId').equals(f.unitId).toArray()).map(h => h.value)); if (u) await save('units', { ...u, hourmeter: max }); }
-      else await logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note);
+      else await logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note, f.time);
     }} />;
 }
 
@@ -201,15 +201,16 @@ export function ExpenseList() {
   const un = useUnitName();
   return <SimpleList table="expenses" title="Gastos" newPath="gastos/nuevo" path="gastos/"
     top={rows => <p className="muted">{rows.length} gastos · {money(rows.reduce((a: number, r: any) => a + r.amount, 0))}. Combustible y mantenimiento se suman en reportes.</p>}
-    render={(r: any) => ({ t: r.description, s: `${fdate(r.date)} · ${un(r.unitId)} · ${r.category}${r.provider ? ' · ' + r.provider : ''}`, r: <b>{money(r.amount)}</b> })} />;
+    render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.category}${r.provider ? ' · ' + r.provider : ''}`, r: <b>{money(r.amount)}</b> })} />;
 }
 export function ExpenseForm({ id }: { id?: string }) {
-  return <CrudForm table="expenses" id={id} title="Gasto" defaults={{ date: today(), category: 'Repuestos', amount: '' }}
+  return <CrudForm table="expenses" id={id} title="Gasto" defaults={{ date: today(), time: nowTime(), category: 'Repuestos', amount: '' }}
     schema={[
-      { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'unitId', l: 'Unidad', t: 'unitg', req: true },
-      { k: 'category', l: 'Categoría', t: 'select', o: EXPENSE_CATS }, { k: 'amount', l: 'Monto (S/)', t: 'number', req: true },
-      { k: 'description', l: 'Descripción', req: true, wide: true }, { k: 'provider', l: 'Proveedor' }, { k: 'receipt', l: 'N° comprobante' },
-      { k: 'obra', l: 'Obra' }, { k: 'attachmentIds', l: 'Comprobante', t: 'files' },
+      { k: 'description', l: 'Descripción', req: true, wide: true }, { k: 'amount', l: 'Monto (S/)', t: 'number', req: true },
+      { k: 'category', l: 'Categoría', t: 'select', o: EXPENSE_CATS },
+      { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unitg', req: true },
+      { k: 'attachmentIds', l: 'Comprobante', t: 'files' },
+      { k: 'provider', l: 'Proveedor', adv: true }, { k: 'receipt', l: 'N° comprobante', adv: true }, { k: 'obra', l: 'Obra', adv: true },
     ]} validate={f => !(Number(f.amount) > 0) ? 'Ingresa el monto' : null} />;
 }
 
