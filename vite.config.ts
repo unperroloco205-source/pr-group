@@ -13,7 +13,7 @@ export default defineConfig({
       injectRegister: false,
       injectManifest: { globPatterns: ['**/*.{js,css,html,png,webp,svg,ico,webmanifest}'], maximumFileSizeToCacheInBytes: 6 * 1024 * 1024 },
       manifest: {
-        name: 'P&R GROUP',
+        name: 'P&R GROUP Inversiones y Servicios S.A.C.',
         short_name: 'P&R GROUP',
         description: 'Transporte y alquiler de volquetes: flota, cobranzas, cotizaciones y más. Funciona sin Internet.',
         lang: 'es-PE',

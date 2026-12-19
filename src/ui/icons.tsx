@@ -39,16 +39,19 @@ export function Icon({ n, s = 22, className }: { n: keyof typeof P | string; s?:
   return <svg viewBox="0 0 24 24" width={s} height={s} className={className} aria-hidden="true"><path d={P[n] || P.doc} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-/** Logo P&R GROUP: volquete sobre fondo naranja. */
+export const COMPANY_FULL = 'P&R GROUP INVERSIONES Y SERVICIOS S.A.C.';
+const MARK = () => import.meta.env.BASE_URL + 'logo-mark.svg';
+
+/** Logo P&R GROUP: volquete descargando frente a la montaña, sobre fondo oscuro. */
 export function Logo({ s = 40 }: { s?: number }) {
-  return <svg viewBox="0 0 64 64" width={s} height={s} aria-label="P&R GROUP" role="img">
-    <rect width="64" height="64" rx="15" fill="#f08000" />
-    <path d="M8 39 13 22h24l5 17Z" fill="#fff" />
-    <path d="M42 28h8l6 7v6H42Z" fill="#fff" />
-    <path d="M46 30.5h3.5l3.5 4H46Z" fill="#f08000" />
-    <rect x="6" y="39" width="51" height="4" rx="1.5" fill="#102a43" />
-    <circle cx="17" cy="47" r="5" fill="#102a43" /><circle cx="17" cy="47" r="2" fill="#fff" />
-    <circle cx="47" cy="47" r="5" fill="#102a43" /><circle cx="47" cy="47" r="2" fill="#fff" />
-    <text x="25" y="35" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontWeight="900" fontSize="11" fill="#102a43">P&amp;R</text>
-  </svg>;
+  return <span className="logo-badge" style={{ width: s, height: s }} role="img" aria-label="P&R GROUP"><img src={MARK()} alt="" /></span>;
+}
+
+/** Logo completo con nombre de la empresa (pantalla de inicio). */
+export function LogoFull() {
+  return <div className="logo-full" role="img" aria-label={COMPANY_FULL}>
+    <img src={MARK()} alt="" width={200} height={120} />
+    <b>P&amp;R GROUP</b>
+    <span>INVERSIONES Y SERVICIOS S.A.C.</span>
+  </div>;
 }

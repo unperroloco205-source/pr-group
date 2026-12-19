@@ -8,7 +8,7 @@ import { activeAlerts, fireNotifications } from './logic/notify';
 import { Router } from './pages/router';
 import { today } from './logic/format';
 import { isDark, setTheme } from './ui/theme';
-import { Icon, Logo } from './ui/icons';
+import { COMPANY_FULL, Icon, Logo, LogoFull } from './ui/icons';
 import { QuickAdd } from './pages/home';
 
 function useSession() {
@@ -27,11 +27,11 @@ function Setup() {
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
-  const [company, setCompany] = useState('P&R GROUP');
+  const [company, setCompany] = useState(COMPANY_FULL);
   return <div className="lock">
     <div className="lock-card">
-      <div className="logo-wrap"><Logo s={72} /></div>
-      <h1>Bienvenido a P&R GROUP</h1>
+      <LogoFull />
+      <h1>Bienvenido</h1>
       <p>Primera configuración de este dispositivo. Los datos se guardan en este equipo y funcionan sin Internet.</p>
       <form onSubmit={async e => {
         e.preventDefault();
@@ -67,7 +67,7 @@ function Lock({ users }: { users: User[] }) {
   const press = (d: string) => { const p = (pin + d).slice(0, 8); setPin(p); setErr(''); };
   return <div className="lock">
     <div className="lock-card">
-      <div className="logo-wrap"><Logo s={72} /></div>
+      <LogoFull />
       <h1>P&R GROUP</h1>
       {users.length > 1 && <select value={u?.id} onChange={e => { setUid(e.target.value); setPin(''); }} aria-label="Usuario">
         {users.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -146,6 +146,11 @@ export default function App() {
     const check = async () => { const reg = await navigator.serviceWorker?.getRegistration(); await fireNotifications(reg as any); };
     check(); const t = setInterval(check, 15 * 60 * 1000);
     return () => clearInterval(t);
+  }, [user?.id]);
+  // nombre oficial de la empresa (antes solo «P&R GROUP»)
+  useEffect(() => {
+    if (!user || user.role !== 'admin') return;
+    getSetting<any>('company', null).then(c => { if (c && (!c.name || c.name.trim().toUpperCase() === 'P&R GROUP')) db.settings.put({ key: 'company', value: { ...c, name: COMPANY_FULL } }); });
   }, [user?.id]);
   // recordatorio de copia de seguridad
   useEffect(() => {
