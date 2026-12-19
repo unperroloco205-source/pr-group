@@ -278,8 +278,11 @@ await step(18, 'Comprobar permisos (operador limitado a HOWO 02)', async () => {
   await save();
   await go('salir'); await page.waitForTimeout(400);
   await page.locator('select[aria-label=Usuario]').selectOption({ label: 'Operador Juan' });
+  await shot('v3-acceso');
   await login('9999'); assert(await page.locator('.err').count() === 1, 'PIN incorrecto aceptado');
-  await login('5555');
+  await page.locator('#lock-pin').fill('5555'); await page.getByRole('button', { name: 'OK' }).click(); await page.waitForTimeout(250);
+  assert(await page.locator('[data-testid=pin-ok]').count() === 1, 'Sin confirmación del código de seguridad');
+  await shot('v3-acceso-ok');
   await page.waitForSelector('nav.bottom');
   const nav = await page.locator('nav.bottom').innerText();
   assert(!nav.includes('Cobros'), 'Operador ve Cobros');
@@ -479,6 +482,44 @@ await step(28, 'Registrar viaje más rápido (repetir, autocompletar, + / −, g
   await go('viajes'); await page.waitForTimeout(400);
   const count1 = Number(((await text()).match(/(\d+) registros/) || [])[1] || 0);
   assert(count1 === count0 + 2, `Se esperaban ${count0 + 2} registros, hay ${count1}`);
+});
+
+await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y sin Internet)', async () => {
+  await go('inicio'); await page.waitForTimeout(800); await shot('v2-inicio-claro');
+  await page.screenshot({ path: path.join(OUT, 'v2-inicio-claro-completo.png'), fullPage: true });
+  await go('viajes'); await page.waitForTimeout(400);
+  const c0 = Number(((await text()).match(/(\d+) registros/) || [])[1] || 0);
+  await go('inicio'); await page.waitForTimeout(500);
+  await page.locator('[data-testid=repeat-last]').click(); await page.waitForTimeout(300);
+  assert((await page.locator('[role=dialog]').innerText()).includes('¿Registrar otro viaje igual'), 'No pidió confirmación');
+  await page.locator('[data-testid=ask-ok]').click(); await page.waitForTimeout(600);
+  const t1 = await page.locator('.toast').innerText(); console.log('  →', t1);
+  assert(t1.includes('Viaje repetido y guardado'), 'Sin confirmación de guardado');
+  await ctx.setOffline(true); await page.waitForTimeout(300);
+  await go('viajes'); await page.waitForTimeout(400);
+  await page.locator('[data-testid=repeat-btn]').first().click(); await page.waitForTimeout(300);
+  await page.locator('[data-testid=ask-ok]').click(); await page.waitForTimeout(600);
+  const t2 = await page.locator('.toast').innerText(); console.log('  →', t2);
+  assert(t2.includes('sin Internet') && t2.includes('guardado'), 'Sin confirmación de guardado sin Internet');
+  await page.waitForTimeout(300);
+  const c1 = Number(((await text()).match(/(\d+) registros/) || [])[1] || 0);
+  assert(c1 === c0 + 2, `Se esperaban ${c0 + 2} registros, hay ${c1}`);
+  await ctx.setOffline(false);
+  await page.waitForTimeout(3500);
+  await shot('v2-viajes-claro');
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'El modo oscuro no es el predeterminado');
+  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'No cambió a modo claro');
+  await go('inicio'); await page.waitForTimeout(600); await shot('v3-inicio-claro');
+  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
+  await go('inicio'); await page.waitForTimeout(800); await shot('v2-inicio-oscuro');
+  await page.screenshot({ path: path.join(OUT, 'v2-inicio-oscuro-completo.png'), fullPage: true });
+  await go('viajes'); await page.waitForTimeout(500); await shot('v2-viajes-oscuro');
+  await go('viajes/dia/' + TODAY); await page.waitForTimeout(500); await shot('v2-cierre-oscuro');
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await go('inicio'); await page.waitForTimeout(700); await shot('v2-pc-oscuro');
+  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(400); await shot('v2-pc-claro');
+  await page.setViewportSize({ width: 390, height: 844 });
 });
 
 await ctx.close();

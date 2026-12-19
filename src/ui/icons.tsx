@@ -30,22 +30,28 @@ const P: Record<string, string> = {
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4Z',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3',
   cloudoff: 'M2 2l20 20M5.8 5.8A6 6 0 0 0 6 18h11M10 4.3A6 6 0 0 1 17.7 9 4.5 4.5 0 0 1 21 16',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z',
+  repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
   clip: 'M21 11 12 20a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8',
 };
 export function Icon({ n, s = 22, className }: { n: keyof typeof P | string; s?: number; className?: string }) {
   return <svg viewBox="0 0 24 24" width={s} height={s} className={className} aria-hidden="true"><path d={P[n] || P.doc} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-/** Logo P&R GROUP: volquete sobre fondo naranja. */
+export const COMPANY_FULL = 'P&R GROUP INVERSIONES Y SERVICIOS S.A.C.';
+const MONO = () => import.meta.env.BASE_URL + 'mono-cyan.png';
+
+/** Isotipo P&R (monograma) sobre placa oscura. */
 export function Logo({ s = 40 }: { s?: number }) {
-  return <svg viewBox="0 0 64 64" width={s} height={s} aria-label="P&R GROUP" role="img">
-    <rect width="64" height="64" rx="15" fill="#f08000" />
-    <path d="M8 39 13 22h24l5 17Z" fill="#fff" />
-    <path d="M42 28h8l6 7v6H42Z" fill="#fff" />
-    <path d="M46 30.5h3.5l3.5 4H46Z" fill="#f08000" />
-    <rect x="6" y="39" width="51" height="4" rx="1.5" fill="#102a43" />
-    <circle cx="17" cy="47" r="5" fill="#102a43" /><circle cx="17" cy="47" r="2" fill="#fff" />
-    <circle cx="47" cy="47" r="5" fill="#102a43" /><circle cx="47" cy="47" r="2" fill="#fff" />
-    <text x="25" y="35" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontWeight="900" fontSize="11" fill="#102a43">P&amp;R</text>
-  </svg>;
+  return <span className="logo-badge" style={{ width: s, height: s }} role="img" aria-label="P&R GROUP"><img src={MONO()} alt="" /></span>;
+}
+
+/** Logo completo con nombre de la empresa (pantalla de acceso). */
+export function LogoFull() {
+  return <div className="logo-full" role="img" aria-label={COMPANY_FULL}>
+    <img src={MONO()} alt="" width={432} height={327} />
+    <b><span className="silver">P&amp;R</span> <span className="cyan">GROUP</span></b>
+    <span className="sub"><i />INVERSIONES Y SERVICIOS S.A.C.<i /></span>
+  </div>;
 }

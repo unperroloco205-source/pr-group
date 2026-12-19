@@ -22,6 +22,9 @@ Funciona **sin Internet**: todos los datos se guardan en el propio celular o com
 | Módulo | Qué hace |
 |---|---|
 | Inicio | «Te deben», vencido y por vencer; barra «Pregúntale al asistente»; botones grandes de colores; alarmas, alertas de flota, alquileres en curso y resumen del mes |
+| Diseño (v2.0) | Estilo holograma celeste con modo oscuro por defecto (botón sol/luna para modo claro); volquete HOWO en holograma con circulina girando; logo P&R GROUP INVERSIONES Y SERVICIOS S.A.C.; tipografía Montserrat |
+| Acceso | PIN con puntos que se iluminan; al acertar muestra «Código verificado · Bienvenido»; si falla, la tarjeta tiembla |
+| Repetir viaje | Botón ↻ en cada viaje, en Inicio (último viaje) y en el detalle: confirma y guarda con la fecha y hora actual; avisa si se guardó sin Internet |
 | Botón + (abajo al centro) | Registro rápido: viaje, alquiler, abono, cotización, combustible, gasto, horómetro, checklist, cliente, mantenimiento |
 | Asistente | Chat sin Internet: pregunta «¿cuántos viajes hice esta semana?», «¿quién me debe?», «¿cuánto gasté en llantas este mes?», «último viaje de la HOWO 02»… y responde con los datos guardados; toca un resultado para abrirlo |
 | Fecha y hora | Viajes, alquileres (inicio y fin), abonos, combustible, mantenimiento, horómetro, gastos, checklist e incidencias guardan fecha y hora; cada registro muestra quién lo hizo y cuándo |

@@ -33,6 +33,7 @@ Pruebas automáticas en Google Chrome real (pantalla de celular 390×844), contr
 | 26 | Botón + registra rápido y PDF listo para compartir (v1.1) | ✅ OK |
 | 27 | Cierre del día: sumar viajes y reprogramar todas las deudas del día (v1.2) | ✅ OK |
 | 28 | Registrar viaje más rápido: repetir, autocompletar, + / −, guardar y otro (v1.2) | ✅ OK |
+| 29 | Repetir viaje con un toque y confirmación de guardado con y sin Internet; modo oscuro/claro (v2.0) | ✅ OK |
 
 Detalles comprobados:
 - Deuda S/300, abono S/100 → saldo S/200; un abono mayor al saldo es rechazado.

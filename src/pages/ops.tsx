@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Client, type Trip, type Rental, type Receivable } from '../db';
 import { alive, can, canUnit, save, session } from '../data';
-import { Badge, Empty, F, Page, Search, Sheet, WaButton, byUnit, go, toast, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
+import { Badge, Empty, F, Page, Search, Sheet, WaButton, ask, byUnit, go, savedMsg, toast, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { CrudForm, type Fd } from './crud';
 import { addDays, dtKey, fdate, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
 import { deleteOperation, saveOperation, MODE_LABEL } from '../logic/ops';
@@ -73,6 +74,18 @@ function useOpsRows<T extends Trip | Rental>(table: 'trips' | 'rentals') {
 const WD = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 export const dayLabel = (d: string) => d === today() ? 'Hoy' : d === addDays(today(), -1) ? 'Ayer' : `${WD[new Date(d + 'T12:00').getDay()]} ${fdate(d)}`;
 
+/** «Repetir viaje»: registra otro viaje igual (mismo cliente, unidad, ruta, material y precio) con la fecha y hora de ahora. */
+export async function repeatTrip(t: Trip, names: { client: string; unit: string }) {
+  const detail = [names.client, names.unit, t.material, t.origin && `${t.origin} → ${t.destination || ''}`, can('precios') ? `${t.trips} viaje(s) · ${money(t.total)}` : `${t.trips} viaje(s)`].filter(Boolean).join('\n');
+  if (!await ask(`¿Registrar otro viaje igual, ahora (${fdate(today())} ${nowTime()})?\n\n${detail}`, 'Sí, repetir')) return null;
+  try {
+    const rec: any = { ...pick(t), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes };
+    const saved = await saveOperation('viaje', rec);
+    toast(savedMsg('Viaje repetido y guardado'));
+    return saved;
+  } catch (e: any) { toast('No se pudo guardar: ' + (e.message || e), 'bad'); return null; }
+}
+
 export function Trips() {
   const rows = useOpsRows<Trip>('trips');
   const cn = useClientName(); const un = useUnitName();
@@ -93,10 +106,11 @@ export function Trips() {
         <span>{items.reduce((a, x) => a + x.r.trips, 0)} viaje(s){can('precios') ? ' · ' + money(items.reduce((a, x) => a + x.r.total, 0)) : ''}</span>
         <em>Ver día ›</em>
       </button>
-      {items.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('viajes/' + r.id)}>
-        <div><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)} · {r.trips} viaje(s){r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></div>
+      {items.map(({ r, st }) => <div key={r.id} className="item trip">
+        <button className="tap" onClick={() => go('viajes/' + r.id)}><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)} · {r.trips} viaje(s){r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></button>
         <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
-      </button>)}
+        <button className="rep" aria-label="Repetir viaje" title="Repetir viaje" data-testid="repeat-btn" onClick={() => repeatTrip(r, { client: cn(r.clientId), unit: un(r.unitId) })}><Icon n="repeat" s={20} /></button>
+      </div>)}
     </div>)}</div>
   </Page>;
 }
@@ -272,7 +286,8 @@ export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
     validate={f => !f.clientId ? 'Elige el cliente' : !f.unitId ? 'Elige la unidad' : f.hourEnd && f.hourStart && f.hourEnd < f.hourStart ? 'El horómetro final no puede ser menor que el inicial' : null}
     onSave={async f => { const s = await saveOperation('viaje', f); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'viaje', s.id); }}
     onDelete={id => deleteOperation('viaje', id)}
-    extra={f => id && <div className="actions"><button type="button" className="btn" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify(pick(f))); go('viajes/nuevo/repetir'); }}>Repetir este viaje</button>
+    extra={f => id && <div className="actions"><button type="button" className="btn primary" onClick={async () => { if (await repeatTrip(f, { client: cn(f.clientId), unit: un(f.unitId) })) go('viajes'); }}><Icon n="repeat" s={18} /> Repetir viaje</button>
+      <button type="button" className="btn" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify(pick(f))); go('viajes/nuevo/repetir'); }}>Repetir con cambios</button>
       <button type="button" className="btn ghost" onClick={() => go('viajes/dia/' + f.date)}>Ver cierre del {fdate(f.date)}</button></div>} />;
 }
 

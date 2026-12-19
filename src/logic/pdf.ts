@@ -14,7 +14,7 @@ import { calcQuote, MODE_LABEL } from './ops';
 
 export interface Company { name: string; ruc?: string; phone?: string; email?: string; address?: string; logo?: string; bank?: string; conditions?: string; slogan?: string }
 export const DEFAULT_COMPANY: Company = {
-  name: 'P&R GROUP', slogan: 'Transporte y alquiler de volquetes',
+  name: 'P&R GROUP INVERSIONES Y SERVICIOS S.A.C.', slogan: 'Transporte y alquiler de volquetes',
   conditions: 'Precios en soles. Cotización sujeta a disponibilidad de la unidad. Forma de pago según acuerdo.',
 };
 
