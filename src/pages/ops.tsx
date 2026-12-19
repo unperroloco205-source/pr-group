@@ -146,7 +146,7 @@ export function TripDay({ date }: { date?: string }) {
     {!rows.length && <Empty>No hay viajes registrados este día.</Empty>}
     {rows.length > 0 && <div className="actions">
       <WaButton text={summary(rows)} label="Enviar resumen" />
-      {cob && open.length > 0 && <button className="btn primary" onClick={() => setResch(true)}>Reprogramar deudas del día</button>}
+      {cob && open.length > 0 && <button className="btn primary" onClick={() => setResch(true)} aria-label="Reprogramar deudas del día">Reprogramar</button>}
       <button className="btn" onClick={() => go('viajes/nuevo')}>+ Viaje</button>
     </div>}
     {byClient.length > 0 && <div className="card" style={{ marginTop: 12 }}>
