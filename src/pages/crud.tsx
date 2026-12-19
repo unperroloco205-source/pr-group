@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type DataTable, type Perm } from '../db';
 import { can, remove, save } from '../data';
-import { Attachments, ClientSelect, F, Page, UnitSelect, ask, back, toast, useForm } from '../ui/kit';
+import { Attachments, ClientSelect, F, Page, UnitSelect, ask, back, savedMsg, toast, useForm } from '../ui/kit';
 import { fdatetime } from '../logic/format';
 
 export interface Fd {
@@ -89,8 +89,8 @@ export function CrudForm({ table, id, title, schema, defaults = {}, compute, onS
       const more = !!again && (e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-again') === '1';
       try {
         if (onSave) await onSave(form.f); else await save(table, form.f);
-        if (more) { toast('Guardado ✓ · registra el siguiente'); form.setF(again!(form.f)); setBusy(false); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-        toast('Guardado ✓');
+        if (more) { toast(savedMsg() + ' · registra el siguiente'); form.setF(again!(form.f)); setBusy(false); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+        toast(savedMsg());
         back();
       } catch (er: any) { toast(er.message || 'Error al guardar', 'bad'); setBusy(false); }
     }}>

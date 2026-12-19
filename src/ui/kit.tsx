@@ -38,6 +38,8 @@ export function useClients(): Client[] {
 // ---------- toast y diálogos ----------
 let toastFn: (m: string, kind?: string) => void = () => {};
 export const toast = (m: string, kind = 'ok') => toastFn(m, kind);
+/** Confirmación de guardado: los datos siempre quedan en el celular, con o sin Internet. */
+export const savedMsg = (what = 'Guardado') => navigator.onLine ? `${what} ✓` : `${what} ✓ sin Internet: quedó guardado en este celular`;
 let askFn: (m: string, ok?: string) => Promise<boolean> = async () => false;
 export const ask = (m: string, ok = 'Aceptar') => askFn(m, ok);
 

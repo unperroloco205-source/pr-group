@@ -7,6 +7,7 @@ import { Overlays, useRoute, go, useUnitFilter, useUnits, toast } from './ui/kit
 import { activeAlerts, fireNotifications } from './logic/notify';
 import { Router } from './pages/router';
 import { today } from './logic/format';
+import { isDark, setTheme } from './ui/theme';
 import { Icon, Logo } from './ui/icons';
 import { QuickAdd } from './pages/home';
 
@@ -93,6 +94,7 @@ function Header() {
     return (await activeAlerts()).filter(a => !seen.has('r:' + a.key)).length;
   }, [route.join('/')]);
   const [online, setOnline] = useState(navigator.onLine);
+  const [dark, setDark] = useState(isDark());
   useEffect(() => { const a = () => setOnline(true), b = () => setOnline(false); addEventListener('online', a); addEventListener('offline', b); return () => { removeEventListener('online', a); removeEventListener('offline', b); }; }, []);
   useEffect(() => { if (f !== 'all' && units.length && !units.find(u => u.id === f)) setF('all'); }, [units.length]);
   return <header className="top">
@@ -103,6 +105,9 @@ function Header() {
     </select>
     <div className="grow" />
     <span className={'net ' + (online ? 'on' : 'off')} title={online ? 'Con Internet' : 'Sin Internet: todo se guarda en el equipo'}><i />{online ? 'En línea' : 'Sin Internet'}</span>
+    <button className="bell" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} data-testid="theme" onClick={() => { setTheme(dark ? 'light' : 'dark'); setDark(!dark); }}>
+      <Icon n={dark ? 'sun' : 'moon'} s={22} />
+    </button>
     <button className="bell" aria-label="Notificaciones" onClick={() => go('notificaciones')}>
       <Icon n="bell" s={24} />
       {!!unread && <i data-testid="bell-count">{unread}</i>}

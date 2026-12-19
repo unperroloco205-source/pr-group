@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
-import { alive, can, session } from '../data';
+import { alive, can, canUnit, session } from '../data';
 import { Badge, Page, Sheet, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
 import { Icon } from '../ui/icons';
-import { fdate, money, monthName, today } from '../logic/format';
+import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
+import { repeatTrip } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
 import { docAlerts, maintAlerts } from '../logic/ops';
 import { buildReports } from './reports';
@@ -26,6 +27,8 @@ export const QUICK: Tile[] = [
   ['horometro/nuevo', 'Horómetro', 'gauge', 'horometro', 'c5'], ['checklist/nuevo', 'Checklist', 'check', 'checklist', 'c7'],
   ['clientes/nuevo', 'Cliente', 'user', 'clientes', 'c5'], ['mantenimiento/nuevo', 'Mantenimiento', 'wrench', 'mantenimiento', 'c7'],
 ];
+
+const PILLS: [string, string, any?][] = [['viajes', 'Viajes', 'viajes'], ['viajes/dia', 'Cierre del día', 'viajes'], ['cobranzas', 'Cobranzas', 'cobranzas'], ['alquileres', 'Alquileres', 'alquileres'], ['flota', 'Flota'], ['reportes', 'Reportes', 'reportes']];
 
 export function TileGrid({ tiles }: { tiles: Tile[] }) {
   return <div className="tilegrid">{tiles.filter(t => !t[3] || can(t[3])).map(([p, l, i, , c]) =>
@@ -64,8 +67,10 @@ export function Dashboard() {
       month = buildReports(all, { from: t.slice(0, 8) + '01', to: t, unitId: uf === 'all' ? '' : uf, clientId: '', obra: '', category: '' }).resumen.rows;
     }
     const todayTrips = byUnit(alive(await db.trips.where('date').equals(t).toArray()), uf);
+    const last = byUnit(alive(await db.trips.orderBy('date').reverse().limit(60).toArray()), uf).sort((a, b) => dtKey(b).localeCompare(dtKey(a)))[0];
     return {
-      open, alarms, month, t, todayTrips,
+      open, alarms, month, t, todayTrips, last,
+      units: alive(units).filter(u => u.active && canUnit(u.id) && (uf === 'all' || u.id === uf)).sort((a, b) => a.code.localeCompare(b.code)),
       docs: byUnit(docAlerts(alive(docs)), uf), maint: byUnit(maintAlerts(alive(plans), units), uf),
       active: byUnit(alive(rentals), uf).filter(r => r.status === 'activo'),
     };
@@ -75,19 +80,47 @@ export function Dashboard() {
   const sum = (a: any[]) => money(a.reduce((s, x) => s + x.i.balance, 0));
   const h = new Date().getHours();
   const hi = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-  return <Page title={`${hi}, ${session.user?.name.split(' ')[0] || ''}`} backTo={false}>
-    <AskBar />
-    {fin && <button className="hero" onClick={() => go('cobranzas')}>
-      <div><span>Te deben</span><b data-testid="hero-total">{sum(d.open)}</b></div>
-      <div className="split">
-        <div><span>Vencido</span><b className="bad-t2">{sum(d.open.filter(x => x.i.status === 'vencida'))}</b></div>
-        <div><span>Por vencer</span><b className="warn-t2">{sum(d.open.filter(x => x.i.status === 'por_vencer'))}</b></div>
+  const pr = can('precios');
+  const tripsToday = d.todayTrips.reduce((s, t) => s + t.trips, 0);
+  const totalToday = d.todayTrips.reduce((s, t) => s + t.total, 0);
+  const vencido = d.open.filter(x => x.i.status === 'vencida');
+  const nAlerts = d.alarms.length + d.docs.length + d.maint.length;
+  const main = d.units[0];
+  return <div className="dash">
+    <div className="dash-head">
+      <h1>Gestión de flota</h1>
+      <p>{hi}, {session.user?.name.split(' ')[0] || ''} · actividad de {uf === 'all' ? 'toda la flota' : un(uf)}</p>
+    </div>
+    <div className="pills" role="tablist">
+      <button className="on" role="tab" aria-selected="true">Inicio</button>
+      {PILLS.filter(p => !p[2] || can(p[2])).map(([k, l]) => <button key={k} role="tab" onClick={() => go(k === 'viajes/dia' ? 'viajes/dia/' + d.t : k)}>{l}</button>)}
+    </div>
+    <section className="stage">
+      <div className="stats">
+        {fin && <button className="stat" onClick={() => go('cobranzas')}><span>Te deben</span><b data-testid="hero-total">{sum(d.open)}</b>
+          {vencido.length > 0 ? <i className="chip violet">{sum(vencido)} vencido</i> : <i className="chip lime">al día</i>}</button>}
+        <button className="stat" onClick={() => go('viajes/dia/' + d.t)}><span>Viajes hoy</span><b>{tripsToday}</b>{pr && <i className="chip lime">{money(totalToday)}</i>}</button>
+        <button className="stat" onClick={() => go('notificaciones')}><span>Alertas</span><b>{nAlerts}</b><i className={'chip ' + (nAlerts ? 'violet' : 'lime')}>{nAlerts ? 'revisar' : 'ok'}</i></button>
       </div>
-    </button>}
-    {!fin && <div className="hero"><div><span>Viajes de hoy</span><b>{d.todayTrips.reduce((s, t) => s + t.trips, 0)}</b></div></div>}
+      <button className="truck" onClick={() => go(main ? 'unidades/' + main.id : 'flota')} aria-label="Ver unidad">
+        <span className="glow" />
+        <img src={import.meta.env.BASE_URL + 'howo.webp'} alt="Volquete HOWO de P&R GROUP" width={900} height={686} />
+        {main && <span className="tag"><i />{main.code}{main.plate ? ' · ' + main.plate : ''}{main.hourmeter ? ' · ' + num(main.hourmeter, 0) + ' h' : ''}</span>}
+      </button>
+    </section>
+    {d.units.length > 0 && <div className="units-row">{d.units.map(u => { const t = d.todayTrips.filter(x => x.unitId === u.id); return <button key={u.id} className="unit-card" onClick={() => go('unidades/' + u.id)}>
+      <div><small>Unidad</small><b>{u.code}</b><small>{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
+      <img src={import.meta.env.BASE_URL + 'howo-sm.webp'} alt="" width={84} height={64} />
+    </button>; })}</div>}
+    {can('viajes') && d.last && <div className="card repeat-card">
+      <div className="grow"><small className="muted">Último viaje · {fdate(d.last.date)} {d.last.time || ''}</small><b>{cn(d.last.clientId)}</b>
+        <small className="muted">{[un(d.last.unitId), d.last.material, d.last.origin && d.last.origin + ' → ' + (d.last.destination || ''), pr ? money(d.last.total) : ''].filter(Boolean).join(' · ')}</small></div>
+      <button className="btn primary" data-testid="repeat-last" onClick={() => repeatTrip(d.last!, { client: cn(d.last!.clientId), unit: un(d.last!.unitId) })}><Icon n="repeat" s={18} /> Repetir viaje</button>
+    </div>}
+    <AskBar />
     {can('viajes') && <button className="card today-card" onClick={() => go('viajes/dia/' + d.t)} data-testid="today-card">
       <span className="ic"><Icon n="dump" s={24} /></span>
-      <div><b>Cierre del día</b><small>Hoy: {d.todayTrips.reduce((s, t) => s + t.trips, 0)} viaje(s){can('precios') ? ' · ' + money(d.todayTrips.reduce((s, t) => s + t.total, 0)) : ''}</small></div>
+      <div><b>Cierre del día</b><small>Hoy: {tripsToday} viaje(s){pr ? ' · ' + money(totalToday) : ''}</small></div>
       <span className="chev">›</span>
     </button>}
     <TileGrid tiles={TILES} />
@@ -111,7 +144,7 @@ export function Dashboard() {
       <div className="row"><h3 className="grow">{monthName(d.t.slice(0, 7))}</h3><button className="btn small ghost" onClick={() => go('reportes')}>Ver reportes</button></div>
       <div className="mini">{d.month.slice(0, 4).map(([l, v]) => <div key={String(l)}><span>{String(l).replace(/ \(.*\)/, '')}</span><b>{money(Number(v))}</b></div>)}</div>
     </div>}
-  </Page>;
+  </div>;
 }
 
 export function Menu({ title, items }: { title: string; items: [string, string, string, string, any?][] }) {

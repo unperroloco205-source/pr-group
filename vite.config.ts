@@ -11,7 +11,7 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       injectRegister: false,
-      injectManifest: { globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'], maximumFileSizeToCacheInBytes: 6 * 1024 * 1024 },
+      injectManifest: { globPatterns: ['**/*.{js,css,html,png,webp,svg,ico,webmanifest}'], maximumFileSizeToCacheInBytes: 6 * 1024 * 1024 },
       manifest: {
         name: 'P&R GROUP',
         short_name: 'P&R GROUP',

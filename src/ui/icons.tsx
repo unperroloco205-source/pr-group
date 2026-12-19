@@ -30,6 +30,9 @@ const P: Record<string, string> = {
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4Z',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3',
   cloudoff: 'M2 2l20 20M5.8 5.8A6 6 0 0 0 6 18h11M10 4.3A6 6 0 0 1 17.7 9 4.5 4.5 0 0 1 21 16',
+  sun: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z',
+  repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3',
   clip: 'M21 11 12 20a5 5 0 0 1-7-7l9-9a3.5 3.5 0 0 1 5 5l-9 9a2 2 0 0 1-3-3l8-8',
 };
 export function Icon({ n, s = 22, className }: { n: keyof typeof P | string; s?: number; className?: string }) {
