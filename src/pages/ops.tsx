@@ -1,12 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type Client, type Trip, type Rental } from '../db';
-import { alive, can } from '../data';
-import { Badge, Empty, Page, Search, WaButton, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
+import { db, type Client, type Trip, type Rental, type Receivable } from '../db';
+import { alive, can, canUnit, save, session } from '../data';
+import { Badge, Empty, F, Page, Search, Sheet, WaButton, byUnit, go, toast, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
 import { CrudForm, type Fd } from './crud';
-import { dtKey, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
+import { addDays, dtKey, fdate, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
 import { deleteOperation, saveOperation, MODE_LABEL } from '../logic/ops';
-import { info, STATUS_LABEL } from '../logic/receivables';
+import { info, STATUS_LABEL, type RInfo } from '../logic/receivables';
 
 // ================= CLIENTES =================
 export function Clients() {
@@ -70,6 +70,9 @@ function useOpsRows<T extends Trip | Rental>(table: 'trips' | 'rentals') {
   }, [uf]) || [];
 }
 
+const WD = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+export const dayLabel = (d: string) => d === today() ? 'Hoy' : d === addDays(today(), -1) ? 'Ayer' : `${WD[new Date(d + 'T12:00').getDay()]} ${fdate(d)}`;
+
 export function Trips() {
   const rows = useOpsRows<Trip>('trips');
   const cn = useClientName(); const un = useUnitName();
@@ -77,15 +80,133 @@ export function Trips() {
   const list = rows.filter(({ r }) => (cn(r.clientId) + r.origin + r.destination + r.material + r.obra).toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => dtKey(b.r).localeCompare(dtKey(a.r)));
   const tot = list.reduce((a, x) => a + x.r.total, 0);
-  return <Page title="Viajes" actions={<button className="btn primary" onClick={() => go('viajes/nuevo')}>+ Viaje</button>}>
+  const days = useMemo(() => { const m = new Map<string, typeof list>(); list.forEach(x => { const k = x.r.date; m.set(k, [...(m.get(k) || []), x]); }); return [...m]; }, [list]);
+  return <Page title="Viajes" actions={<>
+    <button className="btn" onClick={() => go('viajes/dia/' + today())}>Cierre del día</button>
+    <button className="btn primary" onClick={() => go('viajes/nuevo')}>+ Viaje</button></>}>
     <Search value={q} onChange={setQ} />
     {can('precios') && list.length > 0 && <p className="muted">{list.length} registros · {list.reduce((a, x) => a + x.r.trips, 0)} viajes · {money(tot)}</p>}
     {!list.length && <Empty>No hay viajes registrados para esta unidad.</Empty>}
-    <div className="list">{list.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('viajes/' + r.id)}>
-      <div><b>{cn(r.clientId)}</b><small>{fdt(r.date, r.time)} · {un(r.unitId)} · {r.trips} viaje(s){r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></div>
-      <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
-    </button>)}</div>
+    <div className="list">{days.map(([day, items]) => <div key={day} className="list">
+      <button className="dayhead" onClick={() => go('viajes/dia/' + day)} data-testid="dayhead">
+        <b>{dayLabel(day)}</b>
+        <span>{items.reduce((a, x) => a + x.r.trips, 0)} viaje(s){can('precios') ? ' · ' + money(items.reduce((a, x) => a + x.r.total, 0)) : ''}</span>
+        <em>Ver día ›</em>
+      </button>
+      {items.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('viajes/' + r.id)}>
+        <div><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)} · {r.trips} viaje(s){r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></div>
+        <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
+      </button>)}
+    </div>)}</div>
   </Page>;
+}
+
+// ================= CIERRE DEL DÍA =================
+type DayRow = { r: Trip; rec?: Receivable; st: RInfo | null };
+export function TripDay({ date }: { date?: string }) {
+  const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today();
+  const [uf] = useUnitFilter();
+  const cn = useClientName(); const un = useUnitName();
+  const [resch, setResch] = useState(false);
+  const rows = useLiveQuery(async () => {
+    const [ts, rs, ps] = await Promise.all([db.trips.where('date').equals(day).toArray(), db.receivables.toArray(), db.payments.toArray()]);
+    return byUnit(alive(ts), uf).sort((a, b) => dtKey(a).localeCompare(dtKey(b))).map(r => {
+      const rec = r.receivableId ? rs.find(x => x.id === r.receivableId && !x.deletedAt) : undefined;
+      return { r, rec, st: rec ? info(rec, ps) : null } as DayRow;
+    });
+  }, [day, uf]);
+  if (!rows) return null;
+  const pr = can('precios'), cob = can('cobranzas');
+  const sum = (a: DayRow[], f: (x: DayRow) => number) => round2(a.reduce((s, x) => s + f(x), 0));
+  const viajes = sum(rows, x => x.r.trips), total = sum(rows, x => x.r.total);
+  const cobrado = sum(rows, x => x.st?.paid || 0), saldo = sum(rows, x => x.st?.balance || 0);
+  const group = (key: (x: DayRow) => string) => { const m = new Map<string, DayRow[]>(); rows.forEach(x => m.set(key(x), [...(m.get(key(x)) || []), x])); return [...m]; };
+  const byClient = group(x => x.r.clientId), byUnitG = group(x => x.r.unitId);
+  const company = 'P&R GROUP';
+  const summary = (items: DayRow[], who?: string) => [
+    `*${company} · Resumen de viajes ${fdate(day)}*`, who ? `Cliente: ${who}` : '', '',
+    ...items.map(x => `• ${x.r.time || ''} ${x.r.trips} viaje(s)${x.r.material ? ' de ' + x.r.material : ''}${x.r.origin ? ' ' + x.r.origin + ' → ' + (x.r.destination || '') : ''}${pr ? ' · ' + money(x.r.total) : ''}`.replace(/\s+/g, ' ').trim()),
+    '', `Total: ${sum(items, x => x.r.trips)} viaje(s)${pr ? ' · ' + money(sum(items, x => x.r.total)) : ''}`,
+    pr && cob && sum(items, x => x.st?.balance || 0) > 0 ? `Pendiente de pago: ${money(sum(items, x => x.st?.balance || 0))}` : '',
+  ].filter((l, i, a) => l !== '' || (a[i - 1] !== '' && i > 0)).join('\n');
+  const open = rows.filter(x => x.rec && x.st && x.st.balance > 0);
+  return <Page title="Cierre del día" backTo="viajes">
+    <div className="daynav">
+      <button className="icon-btn" aria-label="Día anterior" onClick={() => go('viajes/dia/' + addDays(day, -1))}>‹</button>
+      <input type="date" value={day} onChange={e => e.target.value && go('viajes/dia/' + e.target.value)} aria-label="Fecha" id="day-date" />
+      <button className="icon-btn" aria-label="Día siguiente" onClick={() => go('viajes/dia/' + addDays(day, 1))}>›</button>
+    </div>
+    <h2>{dayLabel(day)}</h2>
+    <div className="kpis" data-testid="day-kpis">
+      <div><span>Viajes</span><b data-testid="day-trips">{viajes}</b></div>
+      {pr && <div><span>Total del día</span><b data-testid="day-total">{money(total)}</b></div>}
+      {pr && cob && <div><span>Por cobrar</span><b className={saldo > 0 ? 'bad-t' : 'ok-t'} data-testid="day-balance">{money(saldo)}</b></div>}
+    </div>
+    {pr && cob && rows.length > 0 && <p className="muted small">Cobrado: {money(cobrado)} · {rows.length} registro(s)</p>}
+    {!rows.length && <Empty>No hay viajes registrados este día.</Empty>}
+    {rows.length > 0 && <div className="actions">
+      <WaButton text={summary(rows)} label="Enviar resumen" />
+      {cob && open.length > 0 && <button className="btn primary" onClick={() => setResch(true)}>Reprogramar deudas del día</button>}
+      <button className="btn" onClick={() => go('viajes/nuevo')}>+ Viaje</button>
+    </div>}
+    {byClient.length > 0 && <div className="card" style={{ marginTop: 12 }}>
+      <h3>Por cliente</h3>
+      <div className="list">{byClient.map(([cid, items]) => { const c = items[0]; const bal = sum(items, x => x.st?.balance || 0); return <div key={cid} className="item" data-testid="day-client">
+        <div><b>{cn(cid)}</b><small>{sum(items, x => x.r.trips)} viaje(s){pr ? ' · ' + money(sum(items, x => x.r.total)) : ''}{pr && cob && bal > 0 ? ' · debe ' + money(bal) : ''}</small></div>
+        <ClientWa clientId={c.r.clientId} text={summary(items, cn(cid))} />
+      </div>; })}</div>
+    </div>}
+    {byUnitG.length > 1 && <div className="card">
+      <h3>Por unidad</h3>
+      <div className="mini">{byUnitG.map(([uid, items]) => <div key={uid}><span>{un(uid)}</span><b>{sum(items, x => x.r.trips)} viaje(s){pr ? ' · ' + money(sum(items, x => x.r.total)) : ''}</b></div>)}</div>
+    </div>}
+    {rows.length > 0 && <div className="card">
+      <h3>Viajes del día</h3>
+      <div className="list">{rows.map(({ r, st, rec }) => <button key={r.id} className="item" onClick={() => go('viajes/' + r.id)}>
+        <div><b>{r.time || ''} · {cn(r.clientId)}</b><small>{un(r.unitId)} · {r.trips} viaje(s){r.material ? ' · ' + r.material : ''}{r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}{st && cob && rec ? ' · vence ' + fdate(rec.dueDate) : ''}</small></div>
+        <div className="right">{pr && <b>{money(r.total)}</b>}{st && cob && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
+      </button>)}</div>
+    </div>}
+    {resch && <DayReschedule day={day} rows={open} onClose={() => setResch(false)} cn={cn} />}
+  </Page>;
+}
+
+function ClientWa({ clientId, text }: { clientId: string; text: string }) {
+  const c = useLiveQuery(() => db.clients.get(clientId), [clientId]);
+  return <WaButton number={c?.whatsapp} text={text} label="Enviar" className="btn wa small" />;
+}
+
+function DayReschedule({ day, rows, onClose, cn }: { day: string; rows: DayRow[]; onClose: () => void; cn: (id?: string) => string }) {
+  const clients = [...new Set(rows.map(x => x.r.clientId))];
+  const [who, setWho] = useState('');
+  const [d, setD] = useState(addDays(today(), 7));
+  const [why, setWhy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const sel = rows.filter(x => !who || x.r.clientId === who);
+  const amount = round2(sel.reduce((a, x) => a + (x.st?.balance || 0), 0));
+  return <Sheet title="Reprogramar deudas del día" onClose={onClose}>
+    <p className="muted">Cambia la fecha de pago de todas las deudas pendientes de los viajes del {fdate(day)} a la vez. Las alarmas se recalculan con la nueva fecha.</p>
+    <form onSubmit={async e => {
+      e.preventDefault(); if (busy || !sel.length) return; setBusy(true);
+      const reason = (why ? why + ' · ' : '') + `Reprogramación de los viajes del ${fdate(day)}`;
+      for (const x of sel) {
+        const r = await db.receivables.get(x.rec!.id); if (!r || r.dueDate === d) continue;
+        await save('receivables', { ...r, dueDate: d, rescheduled: [...(r.rescheduled || []), { from: r.dueDate, to: d, at: Date.now(), reason, by: session.user?.id }] } as any);
+      }
+      toast(`${sel.length} deuda(s) reprogramada(s) al ${fdate(d)}`); onClose();
+    }}>
+      <div className="grid">
+        {clients.length > 1 && <F label="Cliente"><select value={who} onChange={e => setWho(e.target.value)} id="rs-client">
+          <option value="">Todos los clientes ({rows.length} deudas)</option>
+          {clients.map(c => <option key={c} value={c}>{cn(c)}</option>)}</select></F>}
+        <F label="Nueva fecha de pago"><input type="date" value={d} onChange={e => setD(e.target.value)} required id="rs-date" /></F>
+        <F label="Motivo (opcional)"><input value={why} onChange={e => setWhy(e.target.value)} id="rs-why" /></F>
+      </div>
+      <p><b>{sel.length} deuda(s)</b> por <b>{money(amount)}</b> pasarán a vencer el <b>{fdate(d)}</b>.</p>
+      <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
+        <button className="btn primary" disabled={busy || !sel.length} data-testid="rs-save">{busy ? 'Guardando…' : 'Reprogramar ' + sel.length}</button></div>
+    </form>
+  </Sheet>;
 }
 
 const priceHint = (f: any) => f.receivableId ? 'Al guardar se actualiza la cuenta por cobrar vinculada.' : '';
@@ -97,7 +218,7 @@ export const tripSchema: Fd[] = [
   { k: 'material', l: 'Material' },
   { k: 'origin', l: 'Origen' },
   { k: 'destination', l: 'Destino' },
-  { k: 'trips', l: 'N° de viajes', t: 'number', req: true },
+  { k: 'trips', l: 'N° de viajes', t: 'stepper', req: true },
   { k: 'unitPrice', l: 'Precio por viaje (S/)', t: 'number', perm: 'precios' },
   { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios', hint: priceHint },
   { k: 'payMode', l: 'Forma de pago', t: 'seg', o: [['credito', 'A crédito'], ['contado', 'Pagado al contado']], perm: 'precios' },
@@ -110,13 +231,49 @@ export const tripSchema: Fd[] = [
   { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 
+const ROUTE_KEYS = ['clientId', 'unitId', 'material', 'origin', 'destination', 'unitPrice', 'payMode', 'obra', 'operator'] as const;
+const pick = (t: any) => Object.fromEntries(ROUTE_KEYS.filter(k => t[k] !== undefined && t[k] !== '').map(k => [k, t[k]]));
+
+/** Viajes frecuentes: combinaciones distintas de cliente + ruta + material, las más recientes primero. */
+function useFrequent() {
+  return useLiveQuery(async () => {
+    const ts = alive(await db.trips.toArray()).filter(t => canUnit(t.unitId)).sort((a, b) => dtKey(b).localeCompare(dtKey(a)));
+    const seen = new Set<string>(); const out: Trip[] = [];
+    for (const t of ts) { const k = [t.clientId, t.unitId, t.material, t.origin, t.destination, t.unitPrice].join('|'); if (!seen.has(k)) { seen.add(k); out.push(t); } if (out.length >= 6) break; }
+    return { list: out, byClient: (cid: string) => ts.find(t => t.clientId === cid) };
+  }) || { list: [] as Trip[], byClient: () => undefined };
+}
+
 export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
+  const cn = useClientName(); const un = useUnitName();
+  const freq = useFrequent();
+  const [lastClient, setLastClient] = useState<string>(prefill?.clientId || '');
+  const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', ...base });
   return <CrudForm table="trips" id={id} title="Viaje" schema={tripSchema}
-    defaults={{ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', ...prefill }}
-    compute={f => ({ total: round2((Number(f.trips) || 0) * (Number(f.unitPrice) || 0)) })}
+    defaults={fresh(prefill || {})}
+    compute={f => {
+      const c: any = { total: round2((Number(f.trips) || 0) * (Number(f.unitPrice) || 0)) };
+      // al elegir cliente en un viaje nuevo: copia unidad, ruta, material y precio de su último viaje
+      if (!id && f.clientId && f.clientId !== lastClient) {
+        setTimeout(() => setLastClient(f.clientId));
+        const last = freq.byClient(f.clientId);
+        if (last) for (const k of ROUTE_KEYS) if (k !== 'clientId' && (f[k] === undefined || f[k] === '' || f[k] === 0 || k === 'unitPrice' && !Number(f.unitPrice))) c[k] = (last as any)[k];
+        if (last) c.total = round2((Number(f.trips) || 0) * (Number(c.unitPrice ?? f.unitPrice) || 0));
+      }
+      return c;
+    }}
+    top={(f, setF) => freq.list.length > 0 && !f.clientId && <div className="shortcuts">
+      <span>Repetir un viaje frecuente (un toque y se llena todo)</span>
+      <div className="chips scroll">{freq.list.map(t => <button type="button" key={t.id} data-testid="repeat-trip" onClick={() => { setLastClient(t.clientId); setF({ ...fresh({}), ...pick(t), total: round2(Number(t.unitPrice) || 0) }); }}>
+        <b>{cn(t.clientId)}</b><small>{[t.material, t.origin && t.origin + ' → ' + (t.destination || '')].filter(Boolean).join(' · ') || un(t.unitId)}{can('precios') && t.unitPrice ? ' · ' + money(t.unitPrice) : ''}</small>
+      </button>)}</div>
+    </div>}
+    again={f => fresh({ ...pick(f), trips: f.trips })}
     validate={f => !f.clientId ? 'Elige el cliente' : !f.unitId ? 'Elige la unidad' : f.hourEnd && f.hourStart && f.hourEnd < f.hourStart ? 'El horómetro final no puede ser menor que el inicial' : null}
     onSave={async f => { const s = await saveOperation('viaje', f); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'viaje', s.id); }}
-    onDelete={id => deleteOperation('viaje', id)} />;
+    onDelete={id => deleteOperation('viaje', id)}
+    extra={f => id && <div className="actions"><button type="button" className="btn" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify(pick(f))); go('viajes/nuevo/repetir'); }}>Repetir este viaje</button>
+      <button type="button" className="btn ghost" onClick={() => go('viajes/dia/' + f.date)}>Ver cierre del {fdate(f.date)}</button></div>} />;
 }
 
 async function linkQuote(qid: string, type: 'viaje' | 'alquiler', id: string) {

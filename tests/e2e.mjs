@@ -431,6 +431,56 @@ await step(26, 'Botón + registra rápido y PDF listo para compartir', async () 
   assert(href && href.startsWith('https://wa.me/'), 'Enlace de WhatsApp no es un enlace real: ' + href);
 });
 
+await step(27, 'Cierre del día: sumar viajes y reprogramar todas las deudas del día', async () => {
+  await go('viajes'); await page.waitForTimeout(300);
+  assert(await page.locator('[data-testid=dayhead]').count() >= 1, 'Lista de viajes no agrupa por día');
+  await page.locator('[data-testid=dayhead]').first().click(); await page.waitForTimeout(500);
+  assert((await page.evaluate(() => location.hash)) === '#/viajes/dia/' + TODAY, 'No abrió el cierre de hoy');
+  const nTrips = Number(await page.locator('[data-testid=day-trips]').innerText());
+  const tot = await page.locator('[data-testid=day-total]').innerText();
+  console.log('  → hoy:', nTrips, 'viajes,', tot, '· por cobrar', await page.locator('[data-testid=day-balance]').innerText());
+  assert(nTrips >= 3 && /S\/ [\d,]+\.\d\d/.test(tot), 'Totales del día incorrectos');
+  assert(await page.locator('[data-testid=day-client]').count() >= 2, 'Sin resumen por cliente');
+  const href = decodeURIComponent(await page.getByRole('link', { name: 'Enviar resumen' }).getAttribute('href'));
+  assert(href.includes('Resumen de viajes') && href.includes('Total:'), 'Resumen para WhatsApp incompleto: ' + href.slice(0, 200));
+  await shot('cierre-del-dia');
+  await page.getByRole('button', { name: 'Reprogramar deudas del día' }).click(); await page.waitForTimeout(300);
+  await page.locator('#rs-date').fill(plus(20)); await page.locator('#rs-why').fill('Cliente paga a fin de mes');
+  const label = await page.locator('[data-testid=rs-save]').innerText(); const n = Number(label.replace(/\D/g, ''));
+  assert(n >= 2, 'Pocas deudas para reprogramar: ' + label);
+  await page.locator('[data-testid=rs-save]').click(); await page.waitForTimeout(800);
+  const f = plus(20).split('-').reverse().join('/');
+  await page.evaluate(h => { location.hash = h; }, debtUrl); await page.waitForTimeout(500);
+  const t = await text(); assert(t.includes('a ' + f) && t.includes('Cliente paga a fin de mes'), 'Deuda del día no se reprogramó');
+  await go('cobranzas'); await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Reprogramadas' }).click(); await page.waitForTimeout(300);
+  assert((await page.locator('main .item').count()) >= n, 'No aparecen todas como reprogramadas');
+});
+
+await step(28, 'Registrar viaje más rápido (repetir, autocompletar, + / −, guardar y otro)', async () => {
+  await go('viajes'); await page.waitForTimeout(300);
+  const before = await text(); const count0 = Number((before.match(/(\d+) registros/) || [])[1] || 0);
+  await go('viajes/nuevo'); await page.waitForTimeout(400);
+  assert(await page.locator('[data-testid=repeat-trip]').count() >= 1, 'Sin viajes frecuentes para repetir');
+  await shot('viaje-rapido');
+  await page.locator('[data-testid=repeat-trip]').first().click(); await page.waitForTimeout(300);
+  assert(await page.locator('#f-clientId').inputValue() !== '', 'Repetir no llenó el cliente');
+  const price = Number(await page.locator('#f-unitPrice').inputValue()); assert(price > 0, 'Repetir no llenó el precio');
+  await page.getByRole('button', { name: 'Sumar un viaje' }).click(); await page.waitForTimeout(200);
+  assert(await page.locator('#f-trips').inputValue() === '2', 'Botón + no suma viajes');
+  assert(Number(await page.locator('#f-total').inputValue()) === price * 2, 'Total no recalculado');
+  await page.getByRole('button', { name: 'Guardar y otro' }).click(); await page.waitForTimeout(600);
+  assert((await page.evaluate(() => location.hash)) === '#/viajes/nuevo', 'Guardar y otro salió del formulario');
+  assert(await page.locator('#f-clientId').inputValue() !== '', 'Guardar y otro no mantuvo el cliente');
+  await save(); await page.waitForTimeout(300);
+  await go('viajes/nuevo'); await page.waitForTimeout(400);
+  await selLabel('clientId', 'Constructora Andina SAC · 20100070970'); await page.waitForTimeout(400);
+  assert(await page.locator('#f-unitPrice').inputValue() !== '0' && (await page.locator('#f-origin').inputValue()) !== '', 'No autocompletó con el último viaje del cliente');
+  await go('viajes'); await page.waitForTimeout(400);
+  const count1 = Number(((await text()).match(/(\d+) registros/) || [])[1] || 0);
+  assert(count1 === count0 + 2, `Se esperaban ${count0 + 2} registros, hay ${count1}`);
+});
+
 await ctx.close();
 fs.writeFileSync(path.join(OUT, 'resultados.json'), JSON.stringify(results, null, 2));
 const bad = results.filter(r => !r.ok);

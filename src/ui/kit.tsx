@@ -109,7 +109,7 @@ export function UnitSelect({ value, onChange, allowGeneral, required = true }: {
   useEffect(() => { if (!value && units.length && required) { const f = getUnitFilter(); onChange(units.find(u => u.id === f)?.id || units[0].id); } }, [units.length]);
   return <select value={value || ''} onChange={e => onChange(e.target.value)} name="unitId" id="f-unitId" required={required}>
     {!required && <option value="">Sin asignar</option>}
-    {units.filter(u => u.active || u.id === value).map(u => <option key={u.id} value={u.id}>{u.code} · {u.plate}</option>)}
+    {units.filter(u => u.active || u.id === value).map(u => <option key={u.id} value={u.id}>{u.code}{u.plate ? ' · ' + u.plate : ''}</option>)}
     {allowGeneral && session.user?.role !== 'operador' && <option value="general">General (empresa)</option>}
   </select>;
 }

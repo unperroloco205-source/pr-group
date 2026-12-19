@@ -31,6 +31,8 @@ Pruebas automáticas en Google Chrome real (pantalla de celular 390×844), contr
 | 24 | Fecha y hora en abonos, gastos y reportes (v1.1) | ✅ OK |
 | 25 | Asistente responde preguntas sobre viajes, gastos y deudas (v1.1) | ✅ OK |
 | 26 | Botón + registra rápido y PDF listo para compartir (v1.1) | ✅ OK |
+| 27 | Cierre del día: sumar viajes y reprogramar todas las deudas del día (v1.2) | ✅ OK |
+| 28 | Registrar viaje más rápido: repetir, autocompletar, + / −, guardar y otro (v1.2) | ✅ OK |
 
 Detalles comprobados:
 - Deuda S/300, abono S/100 → saldo S/200; un abono mayor al saldo es rechazado.
@@ -42,6 +44,8 @@ Detalles comprobados:
 - Viaje registrado a las 07:45 aparece con su hora en la lista; un gasto a las 14:05 también; los reportes tienen la columna «Fecha y hora».
 - Asistente: «¿Cuántos viajes hice este mes?», «¿Quién me debe?», «¿Cuánto gasté en peajes este mes?», «combustible de la howo 1» responden con los datos guardados.
 - El botón de WhatsApp es un enlace real (`https://wa.me/...`) y la cotización pasa a «Enviada» al tocarlo.
+- Cierre del día: suma viajes, total y por cobrar del día, por cliente y por unidad; el resumen se envía por WhatsApp; «Reprogramar deudas del día» cambió de una vez la fecha de pago de todas las deudas pendientes de ese día (con motivo en el historial).
+- Viaje rápido: un toque en un viaje frecuente llena cliente, unidad, ruta, material y precio; al elegir un cliente se copian los datos de su último viaje; «Guardar y otro» guarda y deja listo el siguiente.
 - Operador limitado a HOWO 02: no ve cobranzas, reportes, precios ni otras unidades.
 
 Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se verificó la dirección exacta que abre.

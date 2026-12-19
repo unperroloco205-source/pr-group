@@ -3,7 +3,7 @@ import { can } from '../data';
 import type { Perm } from '../db';
 import { Empty, Page } from '../ui/kit';
 import { Dashboard, MoreMenu, OpsMenu } from './home';
-import { ClientForm, Clients, RentalForm, Rentals, TripForm, Trips } from './ops';
+import { ClientForm, Clients, RentalForm, Rentals, TripDay, TripForm, Trips } from './ops';
 import { DebtDetail, DebtForm, Debts } from './debts';
 import { QuoteForm, QuoteView, Quotes } from './quotes';
 import { DocForm, DocList, ExpenseForm, ExpenseList, Fleet, FuelForm, FuelList, HourForm, HourList, MaintForm, MaintList, PlanForm, UnitDetail, UnitForm } from './fleet';
@@ -38,7 +38,7 @@ export function Router({ route }: { route: string[] }) {
     case 'mas': return <MoreMenu />;
     case 'flota': return <Fleet />;
     case 'clientes': return crud(a, b, Clients, ClientForm);
-    case 'viajes': return crud(a, b, Trips, TripForm);
+    case 'viajes': if (a === 'dia') return <TripDay key={b} date={b} />; return crud(a, b, Trips, TripForm);
     case 'alquileres': return crud(a, b, Rentals, RentalForm);
     case 'cotizaciones':
       if (!a) return <Quotes />;

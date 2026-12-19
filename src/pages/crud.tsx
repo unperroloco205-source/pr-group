@@ -7,7 +7,7 @@ import { fdatetime } from '../logic/format';
 
 export interface Fd {
   k: string; l: string;
-  t?: 'text' | 'number' | 'date' | 'time' | 'select' | 'seg' | 'textarea' | 'unit' | 'unitg' | 'unitopt' | 'client' | 'files' | 'check' | 'tel' | 'email';
+  t?: 'text' | 'number' | 'stepper' | 'date' | 'time' | 'select' | 'seg' | 'textarea' | 'unit' | 'unitg' | 'unitopt' | 'client' | 'files' | 'check' | 'tel' | 'email';
   o?: (string | [string, string])[]; req?: boolean; wide?: boolean; hint?: string | ((f: any) => string); perm?: Perm;
   show?: (f: any) => boolean; ro?: boolean; ph?: string;
   /** campo opcional: va dentro de "Más datos" para que el formulario sea corto */
@@ -21,6 +21,14 @@ function Field({ d, form }: { d: Fd; form: ReturnType<typeof useForm<any>> }) {
   let input: ReactNode;
   switch (d.t) {
     case 'number': input = <input {...numb(d.k)} required={d.req} readOnly={d.ro} placeholder={d.ph} className={d.ro ? 'total-in' : ''} />; break;
+    case 'stepper': {
+      const v = Number(f[d.k]) || 0;
+      input = <div className="stepper">
+        <button type="button" aria-label="Restar un viaje" onClick={() => set(d.k, Math.max(1, v - 1))}>−</button>
+        <input {...numb(d.k)} required={d.req} />
+        <button type="button" aria-label="Sumar un viaje" onClick={() => set(d.k, v + 1)}>+</button>
+      </div>; break;
+    }
     case 'date': input = <input type="date" {...txt(d.k)} required={d.req} />; break;
     case 'time': input = <input type="time" {...txt(d.k)} required={d.req} />; break;
     case 'textarea': input = <textarea rows={3} {...txt(d.k)} placeholder={d.ph} />; break;
@@ -56,10 +64,14 @@ export function Stamp({ r }: { r: any }) {
     {r.updatedAt && r.updatedAt - r.createdAt > 1000 ? ` · modificado el ${fdatetime(r.updatedAt)}${r.updatedBy ? ' por ' + n(r.updatedBy) : ''}` : ''}</p>;
 }
 
-export function CrudForm({ table, id, title, schema, defaults = {}, compute, onSave, validate, extra, canDelete = true, onDelete }: {
+export function CrudForm({ table, id, title, schema, defaults = {}, compute, onSave, validate, extra, top, again, canDelete = true, onDelete }: {
   table: DataTable; id?: string; title: string; schema: Fd[]; defaults?: any;
   compute?: (f: any) => any; onSave?: (f: any) => Promise<any>; validate?: (f: any) => string | null;
-  extra?: (f: any, set: (k: string, v: any) => void) => ReactNode; canDelete?: boolean; onDelete?: (id: string) => Promise<string | null>;
+  extra?: (f: any, set: (k: string, v: any) => void) => ReactNode; canDelete?: boolean;
+  /** contenido arriba del formulario (atajos); recibe setF para llenar varios campos */
+  top?: (f: any, setF: (f: any) => void) => ReactNode;
+  /** «Guardar y otro»: devuelve los valores del siguiente registro */
+  again?: (f: any) => any; onDelete?: (id: string) => Promise<string | null>;
 }) {
   const form = useForm<any>({ ...defaults });
   const [loaded, setLoaded] = useState(!id);
@@ -74,12 +86,15 @@ export function CrudForm({ table, id, title, schema, defaults = {}, compute, onS
       const err = validate?.(form.f);
       if (err) return toast(err, 'bad');
       setBusy(true);
+      const more = !!again && (e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-again') === '1';
       try {
         if (onSave) await onSave(form.f); else await save(table, form.f);
+        if (more) { toast('Guardado ✓ · registra el siguiente'); form.setF(again!(form.f)); setBusy(false); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
         toast('Guardado ✓');
         back();
       } catch (er: any) { toast(er.message || 'Error al guardar', 'bad'); setBusy(false); }
     }}>
+      {!id && top?.(form.f, form.setF)}
       <Fields schema={schema} form={form} />
       {extra?.(form.f, form.set as any)}
       {id && <Stamp r={form.f} />}
@@ -92,6 +107,7 @@ export function CrudForm({ table, id, title, schema, defaults = {}, compute, onS
         }}>Eliminar</button>}
         <div className="grow" />
         <button type="button" className="btn ghost" onClick={back}>Cancelar</button>
+        {!id && again && <button type="submit" className="btn" data-again="1" disabled={busy}>Guardar y otro</button>}
         <button type="submit" className="btn primary" disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
       </div>
     </form>

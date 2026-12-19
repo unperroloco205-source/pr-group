@@ -267,3 +267,24 @@ details.more[open] { padding-bottom: 12px; }
 .err { color: var(--bad); text-align: center; font-weight: 700; }
 .prose ul { padding-left: 20px; } .prose li { margin-bottom: 6px; }
 .secret { -webkit-text-security: disc; text-security: disc; }
+
+/* v1.2 */
+.stepper { display: flex; gap: 6px; align-items: stretch; }
+.stepper button { flex: none; width: 52px; border: 0; border-radius: 12px; background: var(--soft); font-size: 26px; font-weight: 700; color: var(--ink); }
+.stepper button:active { transform: scale(.94); }
+.stepper input { text-align: center; font-size: 20px; font-weight: 800; }
+.shortcuts { margin: -2px 0 14px; }
+.shortcuts > span { display: block; font-size: 13px; font-weight: 650; color: var(--muted); margin-bottom: 6px; }
+.shortcuts .chips button { text-align: left; display: flex; flex-direction: column; align-items: flex-start; gap: 0; border-radius: 14px; padding: 7px 12px; max-width: 240px; }
+.shortcuts .chips button small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dayhead { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: none; padding: 10px 2px 2px; text-align: left; color: var(--ink); }
+.dayhead b { flex: 1; font-size: 15px; } .dayhead span { font-size: 13px; color: var(--muted); } .dayhead em { font-style: normal; color: var(--orange); font-weight: 700; font-size: 13px; white-space: nowrap; }
+.daynav { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+.daynav input { flex: 1; text-align: center; font-weight: 700; }
+.daynav .icon-btn { font-size: 20px; }
+.today-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; color: inherit; }
+.today-card .ic { width: 44px; height: 44px; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(145deg, #ffa733, #f28c00); flex: none; }
+.today-card div { flex: 1; display: flex; flex-direction: column; } .today-card small { color: var(--muted); }
+.sticky-actions .btn { flex: none; }
+@media (max-width: 420px) { .sticky-actions { flex-wrap: nowrap; } .sticky-actions .grow { display: none; } .sticky-actions .btn { flex: 1 1 0; padding: 10px 8px; } .sticky-actions .btn.ghost:not(.danger) { display: none; } }
+.today-card .chev { color: var(--muted); font-size: 24px; flex: none; }

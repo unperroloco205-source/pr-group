@@ -1,4 +1,4 @@
-# Funciones pendientes y límites conocidos (versión 1.1)
+# Funciones pendientes y límites conocidos (versión 1.2)
 
 1. **Sincronización en la nube entre celulares**: los registros ya tienen id único, versión y marca de "pendiente", pero no hay servidor todavía. Por ahora se combinan datos entre equipos con copias ("Combinar").
 2. **Verificación de RUC en SUNAT**: solo se valida el dígito verificador sin Internet; la consulta en línea a SUNAT no está conectada.
@@ -10,3 +10,5 @@
 8. **Asistente (chat)**: funciona sin Internet y solo con los datos guardados en el celular. Entiende preguntas sencillas en español sobre viajes, gastos, combustible, deudas, cobros, alquileres, mantenimientos, documentos, cotizaciones, horómetro y utilidad, con periodos como «hoy», «ayer», «esta semana», «este mes», «mes pasado», «marzo» o «del 01/12 al 15/12», y por unidad o cliente. No es una inteligencia artificial en la nube: preguntas muy libres o con varias condiciones a la vez pueden no entenderse; en ese caso responde con ejemplos de lo que sí sabe contestar. No registra datos, solo consulta.
 9. **WhatsApp en iPhone**: el botón abre WhatsApp con el mensaje listo. El PDF no se puede adjuntar automáticamente por el enlace de WhatsApp (límite de WhatsApp); para mandar el PDF usa «Compartir PDF» y elige WhatsApp. Si el cliente no tiene número guardado, WhatsApp pide elegir el contacto.
 10. **Registros antiguos sin hora**: los viajes y movimientos creados antes de la versión 1.1 se muestran solo con la fecha. Desde la 1.1 todos piden fecha y hora (la hora se llena sola con la hora actual).
+11. **Juntar los viajes de un día en una sola deuda**: el cierre del día suma y reprograma todas las deudas del día juntas, pero cada viaje sigue siendo su propia deuda (los abonos se registran en cada una). Unirlas en una sola factura o deuda por cliente es una mejora posible.
+12. **Aviso automático al final del día**: no hay un recordatorio a una hora fija para hacer el cierre; se entra desde Inicio («Cierre del día») o desde Viajes.

@@ -20,7 +20,7 @@ export const TILES: Tile[] = [
 ];
 
 export const QUICK: Tile[] = [
-  ['viajes/nuevo', 'Viaje', 'dump', 'viajes', 'c1'], ['alquileres/nuevo', 'Alquiler', 'key', 'alquileres', 'c2'],
+  ['viajes/nuevo', 'Viaje', 'dump', 'viajes', 'c1'], ['viajes/dia', 'Cierre del día', 'calendar', 'viajes', 'c4'], ['alquileres/nuevo', 'Alquiler', 'key', 'alquileres', 'c2'],
   ['cobranzas', 'Registrar abono', 'money', 'cobranzas', 'c4'], ['cotizaciones/nueva', 'Cotización', 'quote', 'cotizaciones', 'c3'],
   ['combustible/nuevo', 'Combustible', 'fuel', 'combustible', 'c6'], ['gastos/nuevo', 'Gasto', 'receipt', 'gastos', 'c8'],
   ['horometro/nuevo', 'Horómetro', 'gauge', 'horometro', 'c5'], ['checklist/nuevo', 'Checklist', 'check', 'checklist', 'c7'],
@@ -85,6 +85,11 @@ export function Dashboard() {
       </div>
     </button>}
     {!fin && <div className="hero"><div><span>Viajes de hoy</span><b>{d.todayTrips.reduce((s, t) => s + t.trips, 0)}</b></div></div>}
+    {can('viajes') && <button className="card today-card" onClick={() => go('viajes/dia/' + d.t)} data-testid="today-card">
+      <span className="ic"><Icon n="dump" s={24} /></span>
+      <div><b>Cierre del día</b><small>Hoy: {d.todayTrips.reduce((s, t) => s + t.trips, 0)} viaje(s){can('precios') ? ' · ' + money(d.todayTrips.reduce((s, t) => s + t.total, 0)) : ''}</small></div>
+      <span className="chev">›</span>
+    </button>}
     <TileGrid tiles={TILES} />
     {fin && d.alarms.length > 0 && <div className="card">
       <div className="row"><h3 className="grow ih"><Icon n="bell" s={18} /> Alarmas de cobranza</h3><button className="btn small ghost" onClick={() => go('calendario')}>Calendario</button></div>
