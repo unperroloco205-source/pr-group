@@ -104,13 +104,13 @@ export function Dashboard() {
       </div>
       <button className="truck" onClick={() => go(main ? 'unidades/' + main.id : 'flota')} aria-label="Ver unidad">
         <span className="glow" />
-        <img src={import.meta.env.BASE_URL + 'howo.webp'} alt="Volquete HOWO de P&R GROUP" width={900} height={686} />
+        <img src={import.meta.env.BASE_URL + 'howo.svg'} alt="Volquete HOWO de P&R GROUP" width={1000} height={430} />
         {main && <span className="tag"><i />{main.code}{main.plate ? ' · ' + main.plate : ''}{main.hourmeter ? ' · ' + num(main.hourmeter, 0) + ' h' : ''}</span>}
       </button>
     </section>
     {d.units.length > 0 && <div className="units-row">{d.units.map(u => { const t = d.todayTrips.filter(x => x.unitId === u.id); return <button key={u.id} className="unit-card" onClick={() => go('unidades/' + u.id)}>
       <div><small>Unidad</small><b>{u.code}</b><small>{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
-      <img src={import.meta.env.BASE_URL + 'howo-sm.webp'} alt="" width={84} height={64} />
+      <img src={import.meta.env.BASE_URL + 'howo.svg'} alt="" width={96} height={41} />
     </button>; })}</div>}
     {can('viajes') && d.last && <div className="card repeat-card">
       <div className="grow"><small className="muted">Último viaje · {fdate(d.last.date)} {d.last.time || ''}</small><b>{cn(d.last.clientId)}</b>

@@ -510,7 +510,10 @@ await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y si
   await page.screenshot({ path: path.join(OUT, 'v2-inicio-oscuro-completo.png'), fullPage: true });
   await go('viajes'); await page.waitForTimeout(500); await shot('v2-viajes-oscuro');
   await go('viajes/dia/' + TODAY); await page.waitForTimeout(500); await shot('v2-cierre-oscuro');
-  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(200);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await go('inicio'); await page.waitForTimeout(700); await shot('v2-pc-oscuro');
+  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(400); await shot('v2-pc-claro');
+  await page.setViewportSize({ width: 390, height: 844 });
 });
 
 await ctx.close();

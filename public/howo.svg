@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 430" width="1000" height="430" role="img" aria-label="Volquete HOWO de P&amp;R GROUP">
+  <defs>
+    <linearGradient id="cab" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f3f5f6"/><stop offset="1" stop-color="#d9dee2"/>
+    </linearGradient>
+    <linearGradient id="cabSide" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e6eaed"/><stop offset=".25" stop-color="#ffffff"/><stop offset="1" stop-color="#eef1f3"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b4b5e"/><stop offset=".45" stop-color="#1a2531"/><stop offset="1" stop-color="#0d141c"/>
+    </linearGradient>
+    <linearGradient id="glassShine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a525b"/><stop offset=".12" stop-color="#3a4149"/><stop offset="1" stop-color="#262b31"/>
+    </linearGradient>
+    <linearGradient id="bodyTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5d666f"/><stop offset="1" stop-color="#3d444c"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f6f8"/><stop offset=".5" stop-color="#bcc3ca"/><stop offset="1" stop-color="#8d959d"/>
+    </linearGradient>
+    <linearGradient id="tank" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e9edf0"/><stop offset=".45" stop-color="#b6bec6"/><stop offset="1" stop-color="#7f8891"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d0353d"/><stop offset="1" stop-color="#8f1d23"/>
+    </linearGradient>
+    <radialGradient id="shadow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".38"/><stop offset=".7" stop-color="#000" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <g id="wheel">
+      <circle r="52" fill="#1b1d20"/>
+      <circle r="52" fill="none" stroke="#2c2f33" stroke-width="6" stroke-dasharray="5 6"/>
+      <circle r="40" fill="#121416"/>
+      <circle r="33" fill="url(#rim)"/>
+      <circle r="33" fill="none" stroke="#7c848c" stroke-width="2"/>
+      <circle r="16" fill="#9aa2aa" stroke="#6f777f" stroke-width="2"/>
+      <circle r="7" fill="#5b636b"/>
+      <g fill="#59616a">
+        <circle cx="0" cy="-23" r="3"/><circle cx="16" cy="-16" r="3"/><circle cx="23" cy="0" r="3"/><circle cx="16" cy="16" r="3"/>
+        <circle cx="0" cy="23" r="3"/><circle cx="-16" cy="16" r="3"/><circle cx="-23" cy="0" r="3"/><circle cx="-16" cy="-16" r="3"/>
+      </g>
+      <path d="M-28-18a33 33 0 0 1 30-15" stroke="#fff" stroke-opacity=".6" stroke-width="4" fill="none" stroke-linecap="round"/>
+    </g>
+  </defs>
+
+  <!-- sombra en el piso -->
+  <ellipse cx="500" cy="396" rx="470" ry="26" fill="url(#shadow)"/>
+
+  <!-- chasis -->
+  <rect x="88" y="296" width="790" height="20" rx="4" fill="url(#red)"/>
+  <rect x="88" y="312" width="790" height="4" fill="#6d1419" opacity=".6"/>
+
+  <!-- tanque de combustible y caja de herramientas -->
+  <rect x="452" y="304" width="118" height="52" rx="22" fill="url(#tank)"/>
+  <rect x="466" y="304" width="5" height="52" fill="#8b949c"/><rect x="551" y="304" width="5" height="52" fill="#8b949c"/>
+  <rect x="380" y="306" width="62" height="40" rx="4" fill="#2a2f35"/>
+  <!-- protecciones laterales rojas -->
+  <rect x="282" y="324" width="160" height="8" rx="3" fill="url(#red)"/>
+  <rect x="282" y="342" width="160" height="8" rx="3" fill="url(#red)"/>
+  <rect x="296" y="316" width="7" height="38" rx="2" fill="#a3252b"/><rect x="420" y="316" width="7" height="38" rx="2" fill="#a3252b"/>
+  <rect x="318" y="325" width="22" height="6" rx="1" fill="#fff"/><rect x="380" y="343" width="22" height="6" rx="1" fill="#fff"/>
+
+  <!-- tolva (volquete) -->
+  <path d="M64 128 L560 128 L560 292 L82 292 Q70 292 68 280 Z" fill="url(#body)"/>
+  <path d="M60 116 L566 116 L566 132 L60 132 Z" fill="url(#bodyTop)"/>
+  <g stroke="#1f2328" stroke-width="3" opacity=".9">
+    <line x1="134" y1="134" x2="134" y2="288"/><line x1="214" y1="134" x2="214" y2="288"/><line x1="294" y1="134" x2="294" y2="288"/>
+    <line x1="374" y1="134" x2="374" y2="288"/><line x1="454" y1="134" x2="454" y2="288"/>
+  </g>
+  <g stroke="#5a636c" stroke-width="2" opacity=".55">
+    <line x1="72" y1="182" x2="556" y2="182"/><line x1="76" y1="236" x2="556" y2="236"/>
+  </g>
+  <rect x="64" y="134" width="496" height="8" fill="#fff" opacity=".06"/>
+  <!-- cinta reflectiva -->
+  <g>
+    <rect x="80" y="270" width="480" height="12" fill="#f4f4f4"/>
+    <g fill="#d1242f">
+      <rect x="80" y="270" width="30" height="12"/><rect x="140" y="270" width="30" height="12"/><rect x="200" y="270" width="30" height="12"/>
+      <rect x="260" y="270" width="30" height="12"/><rect x="320" y="270" width="30" height="12"/><rect x="380" y="270" width="30" height="12"/>
+      <rect x="440" y="270" width="30" height="12"/><rect x="500" y="270" width="30" height="12"/>
+    </g>
+  </g>
+  <!-- placas amarillas de capacidad y número -->
+  <rect x="232" y="196" width="58" height="34" rx="3" fill="#f2c200"/>
+  <g fill="#3a3000"><rect x="238" y="203" width="46" height="3"/><rect x="238" y="211" width="40" height="3"/><rect x="238" y="219" width="44" height="3"/></g>
+  <rect x="96" y="214" width="34" height="22" rx="3" fill="#f2c200"/>
+  <text x="113" y="230" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="12" fill="#2a2400">CPG</text>
+
+  <!-- cabecera frontal de la tolva con SINOTRUK -->
+  <path d="M560 78 L606 78 L612 86 L612 292 L560 292 Z" fill="url(#body)"/>
+  <rect x="560" y="78" width="52" height="10" fill="#5d666f"/>
+  <path d="M572 100 l14 -12 l14 12 l-14 4 Z" fill="#e8eaec"/>
+  <text transform="translate(593 122) rotate(90)" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="25" letter-spacing="3" fill="#eef0f2">SINOTRUK</text>
+
+  <!-- guardafango trasero -->
+  <path d="M150 316 A64 64 0 0 1 278 316 Z" fill="#14171a"/><path d="M146 318 A68 68 0 0 1 282 318" fill="none" stroke="#24282d" stroke-width="9"/><rect x="286" y="300" width="9" height="62" rx="2" fill="#1d2024"/>
+
+  <!-- cabina -->
+  <path d="M622 292 L622 96 Q622 72 646 70 L818 66 Q842 66 852 84 L898 168 Q906 182 906 200 L908 292 Z" fill="url(#cabSide)"/>
+  <path d="M622 292 L622 96 Q622 72 646 70 L818 66 Q842 66 852 84 L898 168 Q906 182 906 200 L908 292 Z" fill="url(#cab)" opacity=".55"/>
+  <path d="M640 70 L820 66 Q836 66 844 76 L640 78 Z" fill="#ffffff"/>
+  <path d="M622 96 Q622 72 646 70 L818 66 Q842 66 852 84 L898 168 Q906 182 906 200 L908 292 L622 292 Z" fill="none" stroke="#c7cdd2" stroke-width="2"/>
+  <!-- deflector de techo -->
+  <path d="M652 66 L804 62 Q820 62 826 68 L654 72 Z" fill="#e1e5e8"/>
+  <!-- ventana trasera de la cabina (polarizada) -->
+  <path d="M634 98 Q634 90 642 90 L662 90 L662 166 L634 166 Z" fill="url(#glass)"/>
+  <!-- ventana de la puerta (polarizada) -->
+  <path d="M676 92 L806 88 Q820 88 828 100 L866 170 L676 170 Z" fill="url(#glass)"/>
+  <path d="M700 92 L742 91 L712 170 L672 170 Z" fill="url(#glassShine)"/>
+  <path d="M676 92 L806 88 Q820 88 828 100 L866 170 L676 170 Z" fill="none" stroke="#0b1016" stroke-width="3"/>
+  <path d="M836 76 Q846 74 852 84 L898 168 L886 170 Z" fill="url(#glass)"/>
+  <!-- marco de puerta -->
+  <path d="M668 84 L668 278 M872 178 L878 278" stroke="#b9c0c6" stroke-width="2.5" fill="none"/>
+  <rect x="684" y="196" width="26" height="8" rx="3" fill="#3a3f45"/>
+  <!-- logo P&R en la puerta -->
+  <g transform="translate(744 178)">
+    <rect width="78" height="58" rx="6" fill="#fff" stroke="#d6dbe0"/>
+    <rect x="8" y="8" width="62" height="30" rx="5" fill="#f28c00"/>
+    <text x="39" y="31" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="20" fill="#fff">P&amp;R</text>
+    <text x="39" y="51" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="9" fill="#1b2430" letter-spacing="1">GROUP</text>
+  </g>
+  <!-- franja naranja y marca -->
+  <rect x="842" y="214" width="66" height="10" fill="#f2a200"/>
+  <text x="652" y="252" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="11" fill="#6c757d" letter-spacing="1">SINOTRUK</text>
+  <!-- espejo -->
+  <path d="M846 104 L884 96" stroke="#17191c" stroke-width="5" stroke-linecap="round"/>
+  <path d="M858 160 L884 150" stroke="#17191c" stroke-width="4" stroke-linecap="round"/>
+  <rect x="880" y="84" width="15" height="74" rx="5" fill="#1c1f23"/><rect x="883" y="90" width="5" height="60" rx="2" fill="#3a434d"/>
+  <!-- faro y direccional -->
+  <path d="M896 230 L910 230 L912 262 L898 262 Z" fill="#eef2f5" stroke="#9aa3ab"/>
+  <rect x="898" y="232" width="12" height="10" fill="#ff9d1c"/>
+  <!-- parachoques -->
+  <path d="M884 270 L920 270 Q926 270 926 278 L926 304 L884 304 Z" fill="#eceff1" stroke="#b6bdc3"/>
+  <rect x="890" y="296" width="36" height="8" fill="#2a2f35"/>
+  <!-- placa -->
+  <rect x="912" y="282" width="12" height="16" rx="1.5" fill="#f2c200"/>
+  <!-- escalón y guardafango delantero -->
+  <path d="M728 316 A66 66 0 0 1 860 316 Z" fill="#14171a"/><path d="M722 318 A72 72 0 0 1 866 318" fill="none" stroke="#2a2f35" stroke-width="10" stroke-linecap="round"/>
+  <rect x="640" y="288" width="58" height="10" rx="2" fill="#2a2f35"/>
+  <rect x="644" y="306" width="50" height="8" rx="2" fill="#2a2f35"/>
+
+  <!-- ruedas -->
+  <use href="#wheel" x="214" y="342"/>
+  <use href="#wheel" x="794" y="342"/>
+</svg>

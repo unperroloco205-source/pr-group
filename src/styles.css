@@ -328,7 +328,7 @@ details.more > summary { color: var(--ink); }
 .chip.lime { background: var(--lime); color: var(--lime-ink); }
 .chip.violet { background: var(--violet); color: #fff; }
 .truck { position: relative; display: block; width: 100%; border: 0; background: none; padding: 0; margin: 6px 0 0; }
-.truck img { position: relative; z-index: 1; display: block; width: 100%; height: auto; filter: drop-shadow(0 18px 14px var(--ld10)); -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 9%); mask-image: linear-gradient(90deg, transparent 0%, #000 9%); }
+.truck img { position: relative; z-index: 1; display: block; width: 100%; height: auto; filter: drop-shadow(0 10px 8px var(--ld10));  }
 .truck .glow { position: absolute; inset: 12% 4% 4% 10%; border-radius: 50%; background: radial-gradient(closest-side, var(--ld11), transparent); z-index: 0; }
 [data-theme=dark] .truck img { filter: drop-shadow(0 0 1.5px #ffffffc0) drop-shadow(0 0 22px #ffffff40) drop-shadow(0 18px 14px #000a) brightness(1.12); }
 [data-theme=dark] .truck .glow { background: radial-gradient(closest-side, #8fa3b855, #8fa3b81a 60%, transparent); inset: 6% 0 0 6%; }
@@ -357,3 +357,11 @@ details.more > summary { color: var(--ink); }
 
 :root { --ld1: #fff; --ld2: #eef1ecd9; --ld3: #c6f13555; --ld4: #3d5200; --ld5: #a15c00; --ld6: #ffffffeb; --ld7: #12141740; --ld8: #ffffff; --ld9: linear-gradient(160deg, #ffffff 0%, #f4f7f2 55%, #e9ede7 100%); --ld10: #1214172e; --ld11: #ffffff00; --ld12: #4d7c0f; }
 [data-theme=dark] { --ld1: #0e1924; --ld2: #0c1014d9; --ld3: #c6f13522; --ld4: #c6f135; --ld5: #ffc266; --ld6: #12181feb; --ld7: #0008; --ld8: #1c242e; --ld9: linear-gradient(160deg, #19212a 0%, #121820 60%, #0e1318 100%); --ld10: #00000080; --ld11: #ffffff2e; --ld12: var(--lime); }
+
+/* imagen vectorial del HOWO: nítida en cualquier pantalla */
+.truck { max-width: 760px; margin: 14px auto 0; }
+.truck img { width: 100%; height: auto; }
+.truck .tag { top: -2px; right: 4px; }
+[data-theme=dark] .truck img { filter: drop-shadow(0 0 1px #ffffff50) drop-shadow(0 0 26px #9fb4c838) drop-shadow(0 10px 8px #000c); }
+.unit-card img { width: 96px; }
+@media (min-width: 760px) { .stats { max-width: 760px; margin: 0 auto; } .stat b { font-size: 26px; } .stage { padding: 22px 24px 14px; } }
