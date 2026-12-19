@@ -40,18 +40,18 @@ export function Icon({ n, s = 22, className }: { n: keyof typeof P | string; s?:
 }
 
 export const COMPANY_FULL = 'P&R GROUP INVERSIONES Y SERVICIOS S.A.C.';
-const MARK = () => import.meta.env.BASE_URL + 'logo-mark.svg';
+const MONO = () => import.meta.env.BASE_URL + 'mono-cyan.png';
 
-/** Logo P&R GROUP: volquete descargando frente a la montaña, sobre fondo oscuro. */
+/** Isotipo P&R (monograma) sobre placa oscura. */
 export function Logo({ s = 40 }: { s?: number }) {
-  return <span className="logo-badge" style={{ width: s, height: s }} role="img" aria-label="P&R GROUP"><img src={MARK()} alt="" /></span>;
+  return <span className="logo-badge" style={{ width: s, height: s }} role="img" aria-label="P&R GROUP"><img src={MONO()} alt="" /></span>;
 }
 
-/** Logo completo con nombre de la empresa (pantalla de inicio). */
+/** Logo completo con nombre de la empresa (pantalla de acceso). */
 export function LogoFull() {
   return <div className="logo-full" role="img" aria-label={COMPANY_FULL}>
-    <img src={MARK()} alt="" width={200} height={120} />
-    <b>P&amp;R GROUP</b>
-    <span>INVERSIONES Y SERVICIOS S.A.C.</span>
+    <img src={MONO()} alt="" width={432} height={327} />
+    <b><span className="silver">P&amp;R</span> <span className="cyan">GROUP</span></b>
+    <span className="sub"><i />INVERSIONES Y SERVICIOS S.A.C.<i /></span>
   </div>;
 }
