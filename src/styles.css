@@ -485,15 +485,16 @@ h1, h2, h3, .dash-head h1, .brand { font-family: Montserrat, system-ui, sans-ser
   .stat b { font-size: 34px; }
   .truck { max-width: 420px; margin: 0 auto; }
 }
-/* circulina (luz giratoria sobre la cabina) */
-.beacon { position: absolute; z-index: 3; left: 56.5%; top: 11.6%; width: 30px; height: 15px; transform: translate(-50%, -100%); }
-.beacon i { position: absolute; inset: 0; border-radius: 16px 16px 4px 4px; background: radial-gradient(circle at 50% 70%, #fff6cc 0%, #ffb300 45%, #c66a00 100%); box-shadow: 0 0 10px #ffb300, 0 0 24px #ff9800aa; animation: blink .6s ease-in-out infinite alternate; }
-.beacon::after { content: ''; position: absolute; left: -3px; right: -3px; bottom: -4px; height: 5px; border-radius: 2px; background: #1b2a30; box-shadow: 0 0 0 1px rgba(92, 242, 255, .5); }
-.beacon::before { content: ''; position: absolute; left: 50%; top: 50%; width: 280px; height: 280px; margin: -140px 0 0 -140px; border-radius: 50%;
-  background: conic-gradient(from 0deg, rgba(255, 180, 0, .55) 0deg, rgba(255, 180, 0, 0) 38deg, rgba(255, 180, 0, 0) 180deg, rgba(255, 180, 0, .55) 180deg, rgba(255, 180, 0, 0) 218deg, rgba(255, 180, 0, 0) 360deg);
-  -webkit-mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, .5) 35%, transparent 70%); mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, .5) 35%, transparent 70%);
-  animation: spin 1.1s linear infinite; mix-blend-mode: screen; pointer-events: none; }
-@keyframes blink { from { filter: brightness(.85); } to { filter: brightness(1.35); } }
+/* circulina: la carcasa está dibujada en la imagen sobre el techo; aquí solo la luz.
+   El plano se inclina como el techo (9.6°) y se aplasta para que el haz gire "acostado" en perspectiva. */
+.truck { container-type: inline-size; }
+.beacon { position: absolute; z-index: 3; left: 61.9%; top: 11.4%; width: 0; height: 0; transform: rotate(9.6deg) scaleY(.34); pointer-events: none; }
+.beacon i { position: absolute; left: -11cqw; top: -11cqw; width: 22cqw; height: 22cqw; border-radius: 50%; background: radial-gradient(circle, rgba(255, 236, 170, .95) 0%, rgba(255, 176, 0, .55) 22%, rgba(255, 140, 0, 0) 60%); mix-blend-mode: screen; animation: lamp .55s ease-in-out infinite alternate; }
+.beacon::before { content: ''; position: absolute; left: -30cqw; top: -30cqw; width: 60cqw; height: 60cqw; border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(255, 186, 30, .75) 0deg, rgba(255, 186, 30, 0) 34deg, rgba(255, 186, 30, 0) 180deg, rgba(255, 186, 30, .75) 180deg, rgba(255, 186, 30, 0) 214deg, rgba(255, 186, 30, 0) 360deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 4%, #000 7%, rgba(0, 0, 0, .45) 30%, transparent 68%); mask-image: radial-gradient(circle, transparent 4%, #000 7%, rgba(0, 0, 0, .45) 30%, transparent 68%);
+  animation: spin 1.1s linear infinite; mix-blend-mode: screen; }
+@keyframes lamp { from { opacity: .45; } to { opacity: 1; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 .unit-card img { width: 52px; height: auto; background: none !important; padding: 0 !important; }
 /* acabado general */

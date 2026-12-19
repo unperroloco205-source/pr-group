@@ -40,7 +40,7 @@ export function Icon({ n, s = 22, className }: { n: keyof typeof P | string; s?:
 }
 
 export const COMPANY_FULL = 'P&R GROUP INVERSIONES Y SERVICIOS S.A.C.';
-const MONO = () => import.meta.env.BASE_URL + 'mono-cyan.png';
+const MONO = () => import.meta.env.BASE_URL + 'mono.svg';
 
 /** Isotipo P&R (monograma) sobre placa oscura. */
 export function Logo({ s = 40 }: { s?: number }) {
