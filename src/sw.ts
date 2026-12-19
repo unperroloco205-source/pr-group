@@ -10,6 +10,8 @@ cleanupOutdatedCaches();
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html')));
 
 sw.addEventListener('install', () => sw.skipWaiting());
+// la versión nueva toma control enseguida (la app se recarga sola una vez)
+sw.addEventListener('activate', (e: any) => e.waitUntil((sw as any).clients.claim()));
 sw.addEventListener('activate', (e: any) => e.waitUntil(sw.clients.claim()));
 
 // Revisión periódica en segundo plano (Chrome Android con la app instalada).

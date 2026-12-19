@@ -504,3 +504,5 @@ h1, h2, h3, .dash-head h1, .brand { font-family: Montserrat, system-ui, sans-ser
 .badge { font-weight: 600; letter-spacing: .02em; }
 .logo-full b span { font-size: inherit; letter-spacing: inherit; font-weight: inherit; }
 .logo-full .sub { font-size: 9.5px; letter-spacing: .16em; white-space: nowrap; }
+.truck .tag { font-size: 12.5px; padding: 6px 12px 6px 9px; }
+.truck .tag b { color: #ffd34d; letter-spacing: .06em; }

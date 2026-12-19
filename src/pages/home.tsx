@@ -106,11 +106,11 @@ export function Dashboard() {
         <span className="glow" />
         <img src={import.meta.env.BASE_URL + 'howo-holo.webp'} alt="Volquete HOWO de P&R GROUP" width={900} height={1011} />
         <span className="beacon" aria-hidden="true"><i /></span>
-        {main && <span className="tag"><i />{main.code}{main.plate ? ' · ' + main.plate : ''}{main.hourmeter ? ' · ' + num(main.hourmeter, 0) + ' h' : ''}</span>}
+        {main && <span className="tag" data-testid="truck-tag"><i />{main.code}{main.plate ? <> · <b>{main.plate}</b></> : ''}{main.hourmeter ? ' · ' + num(main.hourmeter, 0) + ' h' : ''}</span>}
       </button>
     </section>
     {d.units.length > 0 && <div className="units-row">{d.units.map(u => { const t = d.todayTrips.filter(x => x.unitId === u.id); return <button key={u.id} className="unit-card" onClick={() => go('unidades/' + u.id)}>
-      <div><small>Unidad</small><b>{u.code}</b><small>{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
+      <div><small>Unidad</small><b>{u.code}</b><small>{u.plate ? 'Placa ' + u.plate + ' · ' : ''}{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
       <img src={import.meta.env.BASE_URL + 'howo-holo.webp'} alt="" width={60} height={67} />
     </button>; })}</div>}
     {can('viajes') && d.last && <div className="card repeat-card">

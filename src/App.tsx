@@ -19,7 +19,7 @@ function useSession() {
 
 export async function seedIfEmpty() {
   if (await db.units.count()) return;
-  await save('units', { code: 'HOWO 01', brand: 'Sinotruk HOWO', model: 'Volquete', plate: '', hourmeter: 0, active: true } as any);
+  await save('units', { code: 'HOWO 01', brand: 'Sinotruk HOWO', model: 'Volquete', plate: 'CPG-848', hourmeter: 0, active: true } as any);
   await save('plans', { unitId: (await db.units.toArray())[0].id, name: 'Cambio de aceite de motor y filtros', everyHours: 250, lastHourmeter: 0, warnHours: 25, active: true } as any);
 }
 
@@ -157,6 +157,11 @@ export default function App() {
     const check = async () => { const reg = await navigator.serviceWorker?.getRegistration(); await fireNotifications(reg as any); };
     check(); const t = setInterval(check, 15 * 60 * 1000);
     return () => clearInterval(t);
+  }, [user?.id]);
+  // placa de la HOWO 01 (CPG-848) si aún no la tiene
+  useEffect(() => {
+    if (!user || user.role !== 'admin') return;
+    db.units.toArray().then(us => { const u = us.find(x => !x.deletedAt && x.code.trim().toUpperCase() === 'HOWO 01' && !x.plate); if (u) save('units', { ...u, plate: 'CPG-848' }); });
   }, [user?.id]);
   // nombre oficial de la empresa (antes solo «P&R GROUP»)
   useEffect(() => {
