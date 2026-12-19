@@ -23,7 +23,7 @@ export async function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Tri
       deletedAt: null,
     } as any);
     r = nr;
-    if (!saved.receivableId) await db.table(table).update(saved.id, { receivableId: nr.id });
+    if (!saved.receivableId) await db.table(table).update(saved.id, { receivableId: nr.id, sync: 'pendiente', updatedAt: Date.now() });
     saved.receivableId = nr.id;
     if (saved.payMode === 'contado') {
       const pays = alive(await db.payments.where('receivableId').equals(nr.id).toArray());

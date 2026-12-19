@@ -507,3 +507,13 @@ h1, h2, h3, .dash-head h1, .brand { font-family: Montserrat, system-ui, sans-ser
 .logo-full .sub { font-size: 9.5px; letter-spacing: .16em; white-space: nowrap; }
 .truck .tag { font-size: 12.5px; padding: 6px 12px 6px 9px; }
 .truck .tag b { color: #ffd34d; letter-spacing: .06em; }
+
+/* sincronización */
+.net { cursor: pointer; }
+.net.syncing i { animation: lamp .6s ease-in-out infinite alternate; }
+.sync-panel textarea { width: 100%; font: 12px ui-monospace, monospace; border-radius: 12px; padding: 10px; background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+.sync-dot { display: inline-block; width: 10px; height: 10px; border-radius: 99px; background: #8aa; vertical-align: middle; }
+.sync-dot.idle { background: #2de2a0; box-shadow: 0 0 8px #2de2a0; } .sync-dot.syncing { background: var(--cyan2, #5cf2ff); animation: lamp .6s infinite alternate; }
+.sync-dot.offline { background: #ffb300; } .sync-dot.error { background: #ff5a5a; }
+.lock-card .sync-panel { text-align: left; margin: 8px 0; }
+.link { background: none; border: 0; color: var(--cyan2, #5cf2ff); text-decoration: underline; padding: 6px 0; cursor: pointer; }

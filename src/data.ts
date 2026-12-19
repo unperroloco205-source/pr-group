@@ -1,4 +1,5 @@
 import { db, type Base, type DataTable, type User, type Perm, TABLE_LABEL } from './db';
+import { scheduleSync } from './logic/syncbus';
 
 export const uid = () =>
   (crypto as any).randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -90,6 +91,7 @@ export async function save<T extends Partial<Base>>(table: DataTable, rec: T, la
   };
   await t.put(full);
   await log(table, full.id, prev ? 'editar' : 'crear', prev ? diff(prev, full) : undefined, label);
+  scheduleSync();
   return full;
 }
 
@@ -100,6 +102,7 @@ export async function remove(table: DataTable, id: string, label?: string) {
   if (!prev) return;
   await t.put({ ...prev, deletedAt: Date.now(), updatedAt: Date.now(), updatedBy: current?.id, sync: 'pendiente', version: (prev.version || 0) + 1 });
   await log(table, id, 'eliminar', undefined, label || TABLE_LABEL[table]);
+  scheduleSync();
 }
 
 export async function restore(table: DataTable, id: string) {
@@ -108,6 +111,7 @@ export async function restore(table: DataTable, id: string) {
   if (!prev) return;
   await t.put({ ...prev, deletedAt: null, updatedAt: Date.now(), updatedBy: current?.id, sync: 'pendiente', version: (prev.version || 0) + 1 });
   await log(table, id, 'restaurar');
+  scheduleSync();
 }
 
 export const alive = <T extends { deletedAt?: number | null }>(arr: T[]) => arr.filter(r => !r.deletedAt);
@@ -118,6 +122,7 @@ export async function getSetting<T = any>(key: string, def?: T): Promise<T> {
 }
 export async function setSetting(key: string, value: any) {
   await db.settings.put({ key, value });
+  if (key === 'company') scheduleSync();
 }
 
 // ---------- adjuntos ----------

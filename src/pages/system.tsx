@@ -12,6 +12,7 @@ import { hashPin, salt } from '../logic/auth';
 import { download, shareFile } from '../logic/whatsapp';
 import { DEFAULT_COMPANY, type Company } from '../logic/pdf';
 import { buildIcs } from '../logic/ics';
+import { SyncPanel } from './sync';
 
 // ================= NOTIFICACIONES =================
 export function Notifications() {
@@ -219,10 +220,11 @@ export function Backups() {
       }} /></label>
       {busy && <div className="sheet-bg"><div className="sheet small"><p>Restaurando copia… no cierres la app.</p></div></div>}
     </div>
-    <div className="card">
-      <h3>Sincronización</h3>
-      <p className="muted small">Cada registro tiene un identificador único, fecha de cambio y versión, listos para sincronizar entre dispositivos sin duplicados. La sincronización en la nube requiere Internet y aún no está activada; mientras tanto usa “Combinar” con copias.</p>
-      {!pend.length ? <p>Sin registros pendientes.</p> : <ul>{pend.map(p => <li key={p.table}>{TABLE_LABEL[p.table]}: <b>{p.count}</b> pendientes de sincronizar</li>)}</ul>}
+    <div className="card" id="sync">
+      <h3>Sincronización en la nube</h3>
+      <p className="muted small">Con Internet, los cambios de este equipo suben solos y bajan los de tus otros equipos. Sin Internet sigues trabajando normal: se sincroniza cuando vuelva la señal. No se duplica nada.</p>
+      <SyncPanel />
+      {!!pend.length && <ul className="small">{pend.map(p => <li key={p.table}>{TABLE_LABEL[p.table]}: <b>{p.count}</b> pendientes de subir</li>)}</ul>}
     </div>
     <div className="card">
       <h3>Almacenamiento</h3>

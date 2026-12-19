@@ -10,6 +10,8 @@ import { today } from './logic/format';
 import { isDark, setTheme } from './ui/theme';
 import { COMPANY_FULL, Icon, Logo, LogoFull } from './ui/icons';
 import { QuickAdd } from './pages/home';
+import { SyncPanel, useSyncState } from './pages/sync';
+import { hasConfig } from './logic/sync';
 
 function useSession() {
   const [u, setU] = useState(session.user);
@@ -28,11 +30,14 @@ function Setup() {
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [company, setCompany] = useState(COMPANY_FULL);
+  const [cloud, setCloud] = useState(false);
   return <div className="lock">
     <div className="lock-card">
       <LogoFull />
       <h1>Bienvenido</h1>
       <p>Primera configuración de este dispositivo. Los datos se guardan en este equipo y funcionan sin Internet.</p>
+      {cloud ? <><SyncPanel firstTime /><button className="btn block" onClick={() => setCloud(false)}>Volver</button></> : <>
+      {hasConfig() && <button className="btn block" type="button" onClick={() => setCloud(true)} data-testid="setup-cloud">Ya uso la app en otro equipo: traer mis datos</button>}
       <form onSubmit={async e => {
         e.preventDefault();
         if (pin.length < 4) return toast('El PIN debe tener al menos 4 dígitos', 'bad');
@@ -49,7 +54,7 @@ function Setup() {
         <label className="field"><span>PIN (4 a 8 dígitos)</span><input id="setup-pin" type="text" className="secret" autoComplete="off" inputMode="numeric" pattern="[0-9]*" maxLength={8} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} /></label>
         <label className="field"><span>Repetir PIN</span><input id="setup-pin2" type="text" className="secret" autoComplete="off" inputMode="numeric" pattern="[0-9]*" maxLength={8} value={pin2} onChange={e => setPin2(e.target.value.replace(/\D/g, ''))} /></label>
         <button className="btn primary block" type="submit">Crear y entrar</button>
-      </form>
+      </form></>}
     </div>
   </div>;
 }
@@ -105,6 +110,7 @@ function Header() {
     return (await activeAlerts()).filter(a => !seen.has('r:' + a.key)).length;
   }, [route.join('/')]);
   const [online, setOnline] = useState(navigator.onLine);
+  const sync = useSyncState();
   const [dark, setDark] = useState(isDark());
   useEffect(() => { const a = () => setOnline(true), b = () => setOnline(false); addEventListener('online', a); addEventListener('offline', b); return () => { removeEventListener('online', a); removeEventListener('offline', b); }; }, []);
   useEffect(() => { if (f !== 'all' && units.length && !units.find(u => u.id === f)) setF('all'); }, [units.length]);
@@ -115,7 +121,7 @@ function Header() {
       {units.map(u => <option key={u.id} value={u.id}>{u.code}</option>)}
     </select>
     <div className="grow" />
-    <span className={'net ' + (online ? 'on' : 'off')} title={online ? 'Con Internet' : 'Sin Internet: todo se guarda en el equipo'}><i />{online ? 'En línea' : 'Sin Internet'}</span>
+    <span className={'net ' + (online ? 'on' : 'off') + (sync.status === 'syncing' ? ' syncing' : '')} data-testid="net" title={online ? (sync.email ? 'Con Internet · ' + (sync.status === 'syncing' ? 'sincronizando' : 'datos sincronizados') : 'Con Internet') : 'Sin Internet: todo se guarda en el equipo'} onClick={() => go('copias')}><i />{online ? (sync.email ? (sync.status === 'syncing' ? 'Sincronizando' : sync.status === 'error' ? 'Revisar sync' : 'Sincronizado') : 'En línea') : 'Sin Internet'}</span>
     <button className="bell" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} data-testid="theme" onClick={() => { setTheme(dark ? 'light' : 'dark'); setDark(!dark); }}>
       <Icon n={dark ? 'sun' : 'moon'} s={22} />
     </button>
