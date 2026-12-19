@@ -58,22 +58,33 @@ function Lock({ users }: { users: User[] }) {
   const [uid, setUid] = useState(localStorage.getItem('pr_lastuser') || users[0]?.id);
   const [pin, setPin] = useState('');
   const [err, setErr] = useState('');
+  const [ok, setOk] = useState(false);
+  const [shake, setShake] = useState(0);
   const u = users.find(x => x.id === uid) || users[0];
   const tryPin = async (p: string) => {
-    if (!u) return;
-    if (await hashPin(p, u.salt) === u.pinHash) { localStorage.setItem('pr_lastuser', u.id); session.set(u); setErr(''); }
-    else { setErr('PIN incorrecto'); setPin(''); }
+    if (!u || ok) return;
+    if (!p) { setErr('Escribe tu código de seguridad'); return; }
+    if (await hashPin(p, u.salt) === u.pinHash) {
+      // confirmación visible antes de entrar
+      localStorage.setItem('pr_lastuser', u.id); setErr(''); setOk(true); navigator.vibrate?.(30);
+      setTimeout(() => session.set(u), 850);
+    } else { setErr('Código incorrecto, intenta de nuevo'); setPin(''); setShake(x => x + 1); navigator.vibrate?.([60, 40, 60]); }
   };
   const press = (d: string) => { const p = (pin + d).slice(0, 8); setPin(p); setErr(''); };
   return <div className="lock">
-    <div className="lock-card">
+    <div className={'lock-card' + (shake ? ' shake' : '')} key={shake}>
+      {ok && <div className="pin-ok" role="status" data-testid="pin-ok">
+        <span className="ring"><svg viewBox="0 0 24 24" width="44" height="44"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
+        <b>Código verificado</b><small>Bienvenido, {u?.name.split(' ')[0]}</small>
+      </div>}
       <LogoFull />
-      <h1>P&R GROUP</h1>
+      <h1 className="lock-title">Acceso seguro</h1>
       {users.length > 1 && <select value={u?.id} onChange={e => { setUid(e.target.value); setPin(''); }} aria-label="Usuario">
         {users.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>}
       {users.length === 1 && <p>{u?.name}</p>}
       <form onSubmit={e => { e.preventDefault(); tryPin(pin); }}>
+        <div className="dots-pin" aria-hidden="true">{Array.from({ length: Math.max(4, pin.length) }, (_, i) => <i key={i} className={i < pin.length ? 'on' : ''} />)}</div>
         <input id="lock-pin" className="pin secret" type="text" inputMode="numeric" autoComplete="off" value={pin} placeholder="PIN" onChange={e => setPin(e.target.value.replace(/\D/g, ''))} />
         {err && <p className="err">{err}</p>}
         <div className="pad">

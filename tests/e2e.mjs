@@ -278,8 +278,11 @@ await step(18, 'Comprobar permisos (operador limitado a HOWO 02)', async () => {
   await save();
   await go('salir'); await page.waitForTimeout(400);
   await page.locator('select[aria-label=Usuario]').selectOption({ label: 'Operador Juan' });
+  await shot('v3-acceso');
   await login('9999'); assert(await page.locator('.err').count() === 1, 'PIN incorrecto aceptado');
-  await login('5555');
+  await page.locator('#lock-pin').fill('5555'); await page.getByRole('button', { name: 'OK' }).click(); await page.waitForTimeout(250);
+  assert(await page.locator('[data-testid=pin-ok]').count() === 1, 'Sin confirmación del código de seguridad');
+  await shot('v3-acceso-ok');
   await page.waitForSelector('nav.bottom');
   const nav = await page.locator('nav.bottom').innerText();
   assert(!nav.includes('Cobros'), 'Operador ve Cobros');
@@ -504,8 +507,11 @@ await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y si
   await ctx.setOffline(false);
   await page.waitForTimeout(3500);
   await shot('v2-viajes-claro');
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'El modo oscuro no es el predeterminado');
   await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
-  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'No cambió a modo oscuro');
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'No cambió a modo claro');
+  await go('inicio'); await page.waitForTimeout(600); await shot('v3-inicio-claro');
+  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
   await go('inicio'); await page.waitForTimeout(800); await shot('v2-inicio-oscuro');
   await page.screenshot({ path: path.join(OUT, 'v2-inicio-oscuro-completo.png'), fullPage: true });
   await go('viajes'); await page.waitForTimeout(500); await shot('v2-viajes-oscuro');
