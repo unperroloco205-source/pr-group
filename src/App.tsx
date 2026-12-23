@@ -65,6 +65,7 @@ function Lock({ users }: { users: User[] }) {
   const [err, setErr] = useState('');
   const [ok, setOk] = useState(false);
   const [shake, setShake] = useState(0);
+  const [cloud, setCloud] = useState(false);
   const u = users.find(x => x.id === uid) || users[0];
   const tryPin = async (p: string) => {
     if (!u || ok) return;
@@ -97,7 +98,12 @@ function Lock({ users }: { users: User[] }) {
             onClick={() => k === '⌫' ? setPin(pin.slice(0, -1)) : k === 'OK' ? tryPin(pin) : press(k)}>{k}</button>)}
         </div>
       </form>
+      {hasConfig() && <button type="button" className="link small lock-cloud" onClick={() => setCloud(true)} data-testid="lock-cloud">Traer mis datos de la nube (celular ↔ PC)</button>}
     </div>
+    {cloud && <div className="sheet-bg" onClick={e => { if (e.target === e.currentTarget) setCloud(false); }}><div className="sheet" role="dialog">
+      <div className="row"><h3 className="grow">Traer mis datos de la nube</h3><button type="button" className="btn ghost small" onClick={() => setCloud(false)} aria-label="Cerrar">✕</button></div>
+      <SyncPanel firstTime onDone={() => setCloud(false)} />
+    </div></div>}
   </div>;
 }
 
@@ -121,7 +127,14 @@ function Header() {
       {units.map(u => <option key={u.id} value={u.id}>{u.code}</option>)}
     </select>
     <div className="grow" />
-    <span className={'net ' + (online ? 'on' : 'off') + (sync.status === 'syncing' ? ' syncing' : '')} data-testid="net" title={online ? (sync.email ? 'Con Internet · ' + (sync.status === 'syncing' ? 'sincronizando' : 'datos sincronizados') : 'Con Internet') : 'Sin Internet: todo se guarda en el equipo'} onClick={() => go('copias')}><i />{online ? (sync.email ? (sync.status === 'syncing' ? 'Sincronizando' : sync.status === 'error' ? 'Revisar sync' : 'Sincronizado') : 'En línea') : 'Sin Internet'}</span>
+    {(() => {
+      const st = !online ? ['off', 'Sin Internet', 'Sin señal', 'Sin Internet: todo se guarda en el equipo y se sincroniza al volver la señal']
+        : !sync.email ? ['nosync', 'Sin sincronizar', 'Sin nube', 'Este equipo NO está conectado a la nube. Toca para conectarlo']
+        : sync.status === 'syncing' ? ['on syncing', 'Sincronizando', 'Subiendo…', 'Sincronizando con la nube']
+        : sync.status === 'error' ? ['nosync', 'Revisar nube', 'Revisar', sync.error || 'Error al sincronizar']
+        : ['on', 'Sincronizado', 'Nube ✓', 'Datos guardados en la nube'];
+      return <button type="button" className={'net ' + st[0]} data-testid="net" title={st[3]} aria-label={st[3]} onClick={() => go('nube')}><i /><span className="long">{st[1]}</span><span className="short">{st[2]}</span></button>;
+    })()}
     <button className="bell" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} data-testid="theme" onClick={() => { setTheme(dark ? 'light' : 'dark'); setDark(!dark); }}>
       <Icon n={dark ? 'sun' : 'moon'} s={22} />
     </button>
@@ -142,7 +155,7 @@ const NAV = [
 const SECTION: Record<string, string> = {
   viajes: 'inicio', alquileres: 'inicio', cotizaciones: 'inicio', clientes: 'inicio', operaciones: 'inicio', asistente: 'inicio',
   unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
-  gastos: 'mas', reportes: 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
+  gastos: 'mas', nube: 'mas', reportes: 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
 };
 
 export default function App() {

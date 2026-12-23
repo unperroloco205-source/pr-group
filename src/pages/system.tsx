@@ -184,7 +184,8 @@ export function Settings() {
 }
 
 // ================= COPIAS Y SINCRONIZACIÓN =================
-export function Backups() {
+export function Backups({ focus }: { focus?: string } = {}) {
+  useEffect(() => { if (focus) setTimeout(() => document.getElementById(focus)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150); }, [focus]);
   const pend = useLiveQuery(() => pendingSync()) || [];
   const last = useLiveQuery(() => getSetting<number>('lastBackup', 0));
   const counts = useLiveQuery(async () => Promise.all(DATA_TABLES.map(async t => [t, await db.table(t).count()] as const))) || [];

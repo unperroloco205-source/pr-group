@@ -97,11 +97,106 @@ export async function connect(email: string, password: string, create: boolean) 
   if (!f) throw new Error('Falta la configuración de Firebase.');
   try {
     const cred = create ? await f.A.createUserWithEmailAndPassword(f.auth, email.trim(), password) : await f.A.signInWithEmailAndPassword(f.auth, email.trim(), password);
+    // Equipo que ya tenía datos y entra a una cuenta que ya tiene datos en la nube: unir sin duplicar
+    joined = null;
+    if (!create && !localStorage.getItem(LS.full(cred.user.uid))) {
+      const plan = await joinPlan(f, cred.user.uid);
+      if (plan && plan.localOnly.total > 0) { pending = plan; return plan.localOnly; } // el usuario elige qué hacer
+      if (plan) await applyJoin(plan, 'unir');
+    }
     localStorage.setItem(LS.on, '1');
     set({ email: cred.user.email, status: 'idle', error: undefined });
   } catch (e) { throw new Error(msg(e)); }
   await syncNow();
+  return null;
 }
+
+/** Registros que este equipo tiene y la nube no, por tabla (para preguntar antes de unir). */
+export interface LocalOnly { total: number; byTable: Record<string, number> }
+let pending: any = null;
+
+/** Termina de conectar un equipo con datos propios: 'unir' sube también lo suyo; 'nube' deja solo lo de la nube. */
+export async function finishJoin(mode: 'unir' | 'nube') {
+  if (!pending) throw new Error('Vuelve a escribir el correo y la contraseña.');
+  const plan = pending; pending = null;
+  await applyJoin(plan, mode);
+  localStorage.setItem(LS.on, '1');
+  set({ email: fb?.auth.currentUser?.email, status: 'idle', error: undefined });
+  await syncNow();
+}
+export async function cancelJoin() { pending = null; const f = await init(); if (f && !localStorage.getItem(LS.on)) await f.A.signOut(f.auth); }
+
+const norm = (s: any) => String(s ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+
+/**
+ * Plan para un equipo que YA tiene datos y entra a una cuenta que YA tiene datos en la nube
+ * (por ejemplo, la PC después de crear la cuenta en el celular):
+ * - La unidad, el usuario, los planes y los clientes que ya existen en la nube (mismo código/placa,
+ *   mismo nombre o RUC) se cambian por los de la nube, así no quedan repetidos.
+ * - Lo que solo está en este equipo (viajes, gastos…) se cuenta para que el usuario decida si se sube.
+ * - Los datos de la empresa los manda la nube (no se pisan con los de este equipo).
+ */
+async function joinPlan(f: any, u: string) {
+  const { F, fs } = f;
+  const meta = await F.getDoc(F.doc(fs, 'empresas', u));
+  if (!meta.exists()) return null; // la nube está vacía: este equipo sube todo
+  const cloudAll: Record<string, any[]> = {};
+  await Promise.all(DATA_TABLES.map(async t => { cloudAll[t] = (await F.getDocs(F.collection(fs, 'empresas', u, t))).docs.map((d: any) => t === 'units' || t === 'users' || t === 'plans' || t === 'clients' ? JSON.parse(d.data().j) : { id: d.id }); }));
+  const cloudIds = new Set(Object.values(cloudAll).flat().map((r: any) => r.id));
+  const live = (rows: any[]) => rows.filter((r: any) => !r.deletedAt);
+  const [cUnits, cUsers, cPlans, cClients] = ['units', 'users', 'plans', 'clients'].map(t => live(cloudAll[t]));
+  const map = new Map<string, string>();
+  const drop: [string, string][] = [];
+  const pair = (t: string, x: any, m: any) => { if (m && m.id !== x.id && !cloudIds.has(x.id)) { map.set(x.id, m.id); drop.push([t, x.id]); } };
+  for (const x of live(await db.units.toArray())) pair('units', x, cUnits.find((c: any) => norm(c.code) === norm(x.code) || (x.plate && norm(c.plate) === norm(x.plate))));
+  const admins = cUsers.filter((c: any) => c.role === 'admin');
+  const lUsers = live(await db.users.toArray());
+  const localAdmins = lUsers.filter((x: any) => x.role === 'admin');
+  for (const x of lUsers) pair('users', x, cUsers.find((c: any) => norm(c.name) === norm(x.name)) || (x.role === 'admin' && admins.length === 1 && localAdmins.length === 1 ? admins[0] : undefined));
+  for (const x of live(await db.clients.toArray())) pair('clients', x, cClients.find((c: any) => (x.ruc && norm(c.ruc) === norm(x.ruc)) || norm(c.name) === norm(x.name)));
+  for (const x of live(await db.plans.toArray())) if (!cloudIds.has(x.id) && cPlans.some((c: any) => c.unitId === (map.get(x.unitId) ?? x.unitId) && norm(c.name) === norm(x.name))) drop.push(['plans', x.id]);
+  const dropped = new Set(drop.map(d => d[1]));
+  const localOnly: LocalOnly = { total: 0, byTable: {} };
+  for (const t of DATA_TABLES) {
+    if (t === 'attachments') continue; // van con su registro
+    const n = (await db.table(t).toArray()).filter((r: any) => !r.deletedAt && !cloudIds.has(r.id) && !dropped.has(r.id)).length;
+    if (n) { localOnly.byTable[t] = n; localOnly.total += n; }
+  }
+  return { u, map, drop, dropped, localOnly };
+}
+
+async function applyJoin(plan: any, mode: 'unir' | 'nube') {
+  const { u, map, drop, dropped } = plan;
+  if (mode === 'nube') {
+    // este equipo queda igual que la nube (antes se descargó una copia de seguridad de este equipo)
+    await db.transaction('rw', [...DATA_TABLES, 'audit'].map(t => db.table(t)), async () => { for (const t of [...DATA_TABLES, 'audit']) await db.table(t).clear(); });
+    localStorage.removeItem('pr_lastuser');
+  } else {
+    const remap = (r: any) => {
+      let changed = false; const out: any = { ...r };
+      for (const [k, v] of Object.entries(r)) {
+        if (k === 'id') continue;
+        if (typeof v === 'string' && map.has(v)) { out[k] = map.get(v); changed = true; }
+        else if (Array.isArray(v) && v.some(x => typeof x === 'string' && map.has(x))) { out[k] = v.map(x => map.get(x) ?? x); changed = true; }
+      }
+      return changed ? out : null;
+    };
+    for (const t of DATA_TABLES) {
+      await db.transaction('rw', db.table(t), async () => {
+        for (const r of await db.table(t).toArray()) { if (dropped.has(r.id)) continue; const n = remap(r); if (n) await db.table(t).put(n); }
+      });
+    }
+    for (const [t, id] of drop) await db.table(t).delete(id);
+    const last = localStorage.getItem('pr_lastuser'); if (last && map.has(last)) localStorage.setItem('pr_lastuser', map.get(last)!);
+  }
+  // la empresa: manda lo que ya está en la nube
+  const setState = readJSON(LS.set(u));
+  for (const k of SYNC_SETTINGS) setState[k] = { v: JSON.stringify((await db.settings.get(k))?.value ?? null), u: 0 };
+  localStorage.setItem(LS.set(u), JSON.stringify(setState));
+  joined = { mode, users: drop.filter(([t]: any) => t === 'users').length };
+}
+/** Resultado de la última unión de un equipo con datos (para avisar al usuario). */
+export let joined: { mode: 'unir' | 'nube'; users: number } | null = null;
 
 export async function disconnect() {
   const f = await init();

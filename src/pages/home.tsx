@@ -172,6 +172,7 @@ export const MoreMenu = () => <Menu title="Más" items={[
   ['reportes', 'Reportes', 'PDF, Excel y CSV', 'chart', 'reportes'],
   ['notificaciones', 'Notificaciones', 'Alarmas de cobranza, documentos y mantenimiento', 'bell'],
   ['calendario', 'Calendario', 'Vencimientos por día', 'calendar'],
+  ['nube', 'Sincronización en la nube', 'Tus datos en el celular y la PC', 'backup', 'copias'],
   ['copias', 'Copias de seguridad', 'Exportar y restaurar', 'backup', 'copias'],
   ['usuarios', 'Usuarios y permisos', 'Administrador, socios y operadores', 'users', 'usuarios'],
   ['configuracion', 'Configuración', 'Empresa, logo, alarmas', 'gear', 'config'],

@@ -550,3 +550,15 @@ h1, h2, h3, .dash-head h1, .brand { font-family: Montserrat, system-ui, sans-ser
 /* Hojas (abonos, pagos, reprogramar): fondo sólido en modo oscuro para que no se transparente la pantalla de atrás */
 [data-theme=dark] .sheet { background: linear-gradient(180deg, #0b2a33, #061a20); border: 1px solid rgba(92, 242, 255, .18); border-bottom: 0; box-shadow: 0 -12px 40px rgba(0, 0, 0, .55); }
 [data-theme=dark] .sheet-bg { background: rgba(1, 8, 11, .78); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.lock-cloud { display: block; margin: 14px auto 0; color: var(--cyan2, #5cf2ff); text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.sync-hint { padding: 10px 12px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); }
+.join-choice { display: grid; gap: 8px; }
+.join-choice .join-list { font-weight: 600; color: var(--cyan2, #5cf2ff); }
+:root:not([data-theme=dark]) .join-choice .join-list { color: #006b80; }
+.join-choice small { margin: -4px 4px 4px; }
+/* Estado de la nube en el encabezado: siempre con texto, también en el celular */
+.net { border: 0; font: inherit; font-size: 12px; font-weight: 600; }
+.net .short { display: none; }
+.net.nosync { background: #f28c0026; color: #ffb547; }
+:root:not([data-theme=dark]) .net.nosync { color: #9a5800; }
+@media (max-width: 400px) { .net, .net.on { font-size: 11px; padding: 4px 8px; gap: 5px; } .net .long { display: none; } .net .short { display: inline; } }

@@ -305,7 +305,7 @@ await step(19, 'Trabajar sin Internet', async () => {
   await ctx.setOffline(true);
   await page.reload(); await page.waitForTimeout(1200);
   await login('1234'); await page.waitForSelector('nav.bottom');
-  assert((await page.locator('.net').innerText()).includes('Sin Internet'), 'Indicador offline');
+  assert(/Sin Internet|Sin señal/.test(await page.locator('.net').innerText()), 'Indicador offline');
   await go('gastos/nuevo'); await sel('category', 'Peajes'); await fill('amount', 45); await fill('description', 'Peaje sin internet'); await save();
   await go('gastos'); await page.waitForTimeout(300);
   assert((await text()).includes('Peaje sin internet'), 'No se guardó offline');

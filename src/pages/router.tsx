@@ -71,6 +71,7 @@ export function Router({ route }: { route: string[] }) {
     case 'usuarios': return crud(a, b, Users, UserForm);
     case 'configuracion': return <Settings />;
     case 'copias': return <Backups />;
+    case 'nube': return <Backups focus="sync" />;
     case 'papelera': return <Trash />;
     case 'historial': return <History />;
     case 'ayuda': return <Help />;
