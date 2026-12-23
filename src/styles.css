@@ -562,3 +562,37 @@ h1, h2, h3, .dash-head h1, .brand { font-family: Montserrat, system-ui, sans-ser
 .net.nosync { background: #f28c0026; color: #ffb547; }
 :root:not([data-theme=dark]) .net.nosync { color: #9a5800; }
 @media (max-width: 400px) { .net, .net.on { font-size: 11px; padding: 4px 8px; gap: 5px; } .net .long { display: none; } .net .short { display: inline; } }
+
+/* ================= Toque nativo (guías de diseño de Emil Kowalski) ================= */
+:root { --ease-out: cubic-bezier(.23, 1, .32, 1); --ease-in-out: cubic-bezier(.77, 0, .175, 1); --ease-drawer: cubic-bezier(.32, .72, 0, 1); }
+/* sin rebote de toda la página ni "jalar para recargar" encima de la app; las hojas no arrastran la página de atrás */
+html, body { overscroll-behavior: none; }
+.sheet, .chat-log, .tabs, .chips { overscroll-behavior: contain; }
+/* botones: no se selecciona el texto ni sale el menú de copiar al mantener presionado */
+button, .btn, nav.bottom, .chip, .chips button, .tabs button, .pad, .fab, .tap, .net, .view-toggle { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+a, .item, .tile2, [role=button] { touch-action: manipulation; }
+/* números que no "bailan" al cambiar (montos, contadores, horas) */
+body { font-variant-numeric: tabular-nums; }
+h1, h2 { letter-spacing: -.02em; }
+p, .muted { text-wrap: pretty; }
+/* respuesta inmediata al tocar, con curvas rápidas */
+.btn, .item, .tile2 .ic, .pad button, .stepper button, .item .rep, .fab span, nav.bottom > button, .chips button, .tabs button, .icon-btn, .bell, .net {
+  transition: transform 140ms var(--ease-out), background-color 160ms ease, color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+nav.bottom > button:active, .icon-btn:active, .bell:active, .net:active, .chips button:active, .tabs button:active { transform: scale(.94); }
+.dots-pin i { transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.dots-pin i.on { transform: scale(1.12); }
+@media (prefers-reduced-motion: no-preference) {
+  /* cambiar de pantalla pasa muchas veces al día: casi sin animación */
+  main { animation: fade 150ms ease-out; } @keyframes fade { from { opacity: 0; } }
+  /* hoja inferior: entra desde abajo con la curva de iOS; diálogos chicos: desde 96 % y transparentes, nunca desde cero */
+  .sheet { animation: sheet-in 420ms var(--ease-drawer); } @keyframes sheet-in { from { transform: translateY(100%); } }
+  .sheet.small { animation: dialog-in 200ms var(--ease-out); } @keyframes dialog-in { from { opacity: 0; transform: scale(.96); } }
+  .sheet-bg { animation: fadebg 240ms var(--ease-out); }
+  .toast { animation: toast-in 260ms var(--ease-out); } @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px) scale(.96); filter: blur(2px); } }
+}
+@media (min-width: 700px) and (prefers-reduced-motion: no-preference) {
+  .sheet { animation: dialog-in 220ms var(--ease-out); }
+}
+/* tirador de la hoja más fácil de agarrar */
+.sheet::before { width: 44px; height: 5px; margin: 0 auto 12px; background: rgba(140, 200, 215, .35); }

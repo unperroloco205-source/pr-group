@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Unit, type Client } from '../db';
 import { addFiles, alive, canUnit, remove, save, session } from '../data';
@@ -78,10 +78,55 @@ export function Page({ title, children, actions, backTo }: { title: string; chil
   </section>;
 }
 
+/**
+ * Hoja inferior que se cierra como en una app nativa: arrastrándola hacia abajo desde la parte de arriba
+ * (basta un gesto rápido) o tocando fuera/✕, con una salida corta.
+ */
+export function useSheet(onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const bg = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ y: number; t: number; dy: number; id: number } | null>(null);
+  const closing = useRef(false);
+  const close = () => {
+    const el = ref.current;
+    if (closing.current) return; closing.current = true;
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) { onClose(); return; }
+    const bottom = getComputedStyle(el).borderBottomLeftRadius === '0px';
+    el.style.transition = 'transform 200ms var(--ease-out), opacity 200ms var(--ease-out)';
+    el.style.transform = bottom ? 'translateY(100%)' : 'scale(.96)';
+    if (!bottom) el.style.opacity = '0';
+    if (bg.current) { bg.current.style.transition = 'background-color 200ms var(--ease-out)'; bg.current.style.backgroundColor = 'transparent'; }
+    setTimeout(onClose, 190);
+  };
+  const onPointerDown = (e: React.PointerEvent) => {
+    const el = ref.current; if (!el || e.button !== 0) return;
+    const top = e.clientY - el.getBoundingClientRect().top;
+    if (top > 56 || el.scrollTop > 0 || (e.target as HTMLElement).closest('button, input, select, textarea, a')) return;
+    if (getComputedStyle(el).borderBottomLeftRadius !== '0px') return; // solo hojas inferiores (celular)
+    drag.current = { y: e.clientY, t: performance.now(), dy: 0, id: e.pointerId };
+    el.setPointerCapture(e.pointerId); el.style.transition = 'none';
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = drag.current, el = ref.current; if (!d || !el || e.pointerId !== d.id) return;
+    const raw = e.clientY - d.y;
+    d.dy = raw > 0 ? raw : -Math.sqrt(-raw) * 2; // hacia arriba: resistencia, no se despega
+    el.style.transform = `translateY(${d.dy}px)`;
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = drag.current, el = ref.current; if (!d || !el) return; drag.current = null;
+    const v = d.dy / Math.max(1, performance.now() - d.t);
+    if (d.dy > 120 || (d.dy > 10 && v > 0.11)) { close(); return; }
+    el.style.transition = 'transform 300ms var(--ease-drawer)'; el.style.transform = '';
+    void e;
+  };
+  return { ref, bg, close, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } };
+}
+
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return <div className="sheet-bg" onClick={onClose}>
-    <div className="sheet" onClick={e => e.stopPropagation()} role="dialog" aria-label={title}>
-      <div className="row"><h2>{title}</h2><div className="grow" /><button className="icon-btn" aria-label="Cerrar" onClick={onClose}>✕</button></div>
+  const sh = useSheet(onClose);
+  return <div className="sheet-bg" ref={sh.bg} onClick={sh.close}>
+    <div className="sheet" ref={sh.ref} {...sh.handlers} onClick={e => e.stopPropagation()} role="dialog" aria-label={title}>
+      <div className="row"><h2>{title}</h2><div className="grow" /><button className="icon-btn" aria-label="Cerrar" onClick={sh.close}>✕</button></div>
       {children}
     </div>
   </div>;
@@ -136,9 +181,10 @@ export function ClientSelect({ value, onChange }: { value?: string; onChange: (v
 export function QuickClient({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
   const [f, setF] = useState({ name: '', ruc: '', whatsapp: '', creditDays: '0' });
   const set = (k: string, v: string) => setF(p => ({ ...p, [k]: v }));
-  return <div className="sheet-bg" onClick={onClose}>
-    <div className="sheet" role="dialog" aria-label="Nuevo cliente" onClick={e => e.stopPropagation()}>
-      <div className="row"><h2>Nuevo cliente</h2><div className="grow" /><button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose}>✕</button></div>
+  const sh = useSheet(onClose);
+  return <div className="sheet-bg" ref={sh.bg} onClick={sh.close}>
+    <div className="sheet" ref={sh.ref} {...sh.handlers} role="dialog" aria-label="Nuevo cliente" onClick={e => e.stopPropagation()}>
+      <div className="row"><h2>Nuevo cliente</h2><div className="grow" /><button type="button" className="icon-btn" aria-label="Cerrar" onClick={sh.close}>✕</button></div>
       <div className="grid">
         <F label="Nombre o razón social *" wide><input id="qc-name" value={f.name} onChange={e => set('name', e.target.value)} autoFocus /></F>
         <F label="RUC / DNI"><input id="qc-ruc" inputMode="numeric" value={f.ruc} onChange={e => set('ruc', e.target.value.replace(/\D/g, ''))} maxLength={11} /></F>

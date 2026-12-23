@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type User } from './db';
 import { alive, can, save, session, ROLE_DEFAULTS, getSetting } from './data';
 import { hashPin, salt } from './logic/auth';
-import { Overlays, useRoute, go, useUnitFilter, useUnits, toast } from './ui/kit';
+import { Overlays, useRoute, go, useUnitFilter, useUnits, toast, Sheet } from './ui/kit';
 import { activeAlerts, fireNotifications } from './logic/notify';
 import { Router } from './pages/router';
 import { today } from './logic/format';
@@ -100,10 +100,7 @@ function Lock({ users }: { users: User[] }) {
       </form>
       {hasConfig() && <button type="button" className="link small lock-cloud" onClick={() => setCloud(true)} data-testid="lock-cloud">Traer mis datos de la nube (celular ↔ PC)</button>}
     </div>
-    {cloud && <div className="sheet-bg" onClick={e => { if (e.target === e.currentTarget) setCloud(false); }}><div className="sheet" role="dialog">
-      <div className="row"><h3 className="grow">Traer mis datos de la nube</h3><button type="button" className="btn ghost small" onClick={() => setCloud(false)} aria-label="Cerrar">✕</button></div>
-      <SyncPanel firstTime onDone={() => setCloud(false)} />
-    </div></div>}
+    {cloud && <Sheet title="Traer mis datos de la nube" onClose={() => setCloud(false)}><SyncPanel firstTime onDone={() => setCloud(false)} /></Sheet>}
   </div>;
 }
 
