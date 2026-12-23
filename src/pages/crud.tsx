@@ -7,7 +7,7 @@ import { fdatetime } from '../logic/format';
 
 export interface Fd {
   k: string; l: string;
-  t?: 'text' | 'number' | 'stepper' | 'date' | 'time' | 'select' | 'seg' | 'textarea' | 'unit' | 'unitg' | 'unitopt' | 'client' | 'files' | 'check' | 'tel' | 'email';
+  t?: 'text' | 'number' | 'stepper' | 'date' | 'time' | 'select' | 'seg' | 'textarea' | 'unit' | 'unitg' | 'unitopt' | 'client' | 'files' | 'check' | 'tel' | 'email' | 'chips';
   o?: (string | [string, string])[]; req?: boolean; wide?: boolean; hint?: string | ((f: any) => string); perm?: Perm;
   show?: (f: any) => boolean; ro?: boolean; ph?: string;
   /** campo opcional: va dentro de "Más datos" para que el formulario sea corto */
@@ -36,6 +36,10 @@ function Field({ d, form }: { d: Fd; form: ReturnType<typeof useForm<any>> }) {
     case 'seg': input = <div className="seg" role="radiogroup" id={'f-' + d.k}>{opts.map(([v, l]) => <button type="button" role="radio" aria-checked={f[d.k] === v} key={v} className={f[d.k] === v ? 'on' : ''} onClick={() => set(d.k, v)} data-v={v}>{l}</button>)}</div>; break;
     case 'unit': case 'unitg': case 'unitopt': input = <UnitSelect value={f[d.k]} onChange={v => set(d.k, v)} allowGeneral={d.t === 'unitg'} required={d.t !== 'unitopt'} />; break;
     case 'client': input = <ClientSelect value={f[d.k]} onChange={v => set(d.k, v)} />; break;
+    case 'chips': input = <div className="chip-in">
+      <input type="text" {...txt(d.k)} required={d.req} placeholder={d.ph} />
+      <div className="chips mat">{opts.map(([v, l], i) => <button type="button" key={v} className={(f[d.k] === v ? 'on' : '') + (i === 0 ? ' first' : '')} onClick={() => set(d.k, v)} data-v={v}>{l}</button>)}</div>
+    </div>; break;
     case 'check': return <label className="check wide"><input type="checkbox" checked={!!f[d.k]} onChange={e => set(d.k, e.target.checked)} name={d.k} /> {d.l}</label>;
     case 'files': return <div className="wide"><Attachments ids={f[d.k]} onChange={ids => set(d.k, ids)} label={d.l} /></div>;
     default: input = <input type={d.t === 'tel' ? 'tel' : d.t === 'email' ? 'email' : 'text'} {...txt(d.k)} required={d.req} readOnly={d.ro} placeholder={d.ph} inputMode={d.t === 'tel' ? 'tel' : undefined} />;
@@ -66,7 +70,7 @@ export function Stamp({ r }: { r: any }) {
 
 export function CrudForm({ table, id, title, schema, defaults = {}, compute, onSave, validate, extra, top, again, canDelete = true, onDelete }: {
   table: DataTable; id?: string; title: string; schema: Fd[]; defaults?: any;
-  compute?: (f: any) => any; onSave?: (f: any) => Promise<any>; validate?: (f: any) => string | null;
+  compute?: (f: any) => any; onSave?: (f: any) => Promise<any> /* puede devolver el texto del aviso */; validate?: (f: any) => string | null;
   extra?: (f: any, set: (k: string, v: any) => void) => ReactNode; canDelete?: boolean;
   /** contenido arriba del formulario (atajos); recibe setF para llenar varios campos */
   top?: (f: any, setF: (f: any) => void) => ReactNode;
@@ -88,9 +92,10 @@ export function CrudForm({ table, id, title, schema, defaults = {}, compute, onS
       setBusy(true);
       const more = !!again && (e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-again') === '1';
       try {
-        if (onSave) await onSave(form.f); else await save(table, form.f);
-        if (more) { toast(savedMsg() + ' · registra el siguiente'); form.setF(again!(form.f)); setBusy(false); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-        toast(savedMsg());
+        const res = onSave ? await onSave(form.f) : await save(table, form.f);
+        const okMsg = onSave && typeof res === 'string' ? res : savedMsg();
+        if (more) { toast(okMsg + ' · registra el siguiente'); form.setF(again!(form.f)); setBusy(false); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+        toast(okMsg);
         back();
       } catch (er: any) { toast(er.message || 'Error al guardar', 'bad'); setBusy(false); }
     }}>

@@ -74,7 +74,7 @@ await step(2, 'Registrar viajes', async () => {
   await go('viajes/nuevo');
   await selLabel('clientId', 'Constructora Andina SAC · 20100070970');
   await fill('origin', 'Cantera Jicamarca'); await fill('destination', 'Obra Ate'); await fill('material', 'Afirmado'); await fill('obra', 'Obra Ate');
-  await fill('trips', 2); await fill('unitPrice', 150);
+  await fill('trips', 1); await fill('unitPrice', 300);
   await page.waitForTimeout(200);
   assert(await page.locator('#f-total').inputValue() === '300', 'Total no calculado: ' + await page.locator('#f-total').inputValue());
   await fill('dueDate', plus(2));
@@ -88,6 +88,8 @@ await step(2, 'Registrar viajes', async () => {
 
 await step(3, 'Generar deudas automáticamente', async () => {
   await go('cobranzas');
+  assert((await text()).includes('Constructora Andina SAC') && (await text()).includes('S/ 300.00'), 'Vista por cliente sin la deuda');
+  await page.locator('[data-testid=view-debts]').click(); await page.waitForTimeout(300);
   const t = await text();
   assert(t.includes('S/ 300.00') && t.includes('Por vencer'), 'Deuda no generada / estado incorrecto');
 });
@@ -334,7 +336,7 @@ await step(21, 'Exportar y restaurar copias', async () => {
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar copia' }).click()]);
   backupPath = path.join(OUT, 'copia.json'); await dl.saveAs(backupPath);
   const j = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
-  assert(j.app === 'P&R GROUP' && j.data.trips.length === 3 && j.data.attachments.length >= 2, 'Copia incompleta');
+  assert(j.app === 'P&R GROUP' && j.data.trips.length === 12 /* la cotización de 10 viajes se guarda como 10 viajes individuales */ && j.data.attachments.length >= 2, 'Copia incompleta');
   // borrar un registro, restaurar desde la papelera
   await go('gastos'); await page.locator('.item', { hasText: 'Peaje sin internet' }).click(); await page.waitForTimeout(300);
   await page.getByRole('button', { name: 'Eliminar' }).click(); await page.locator('[data-testid=ask-ok]').click(); await page.waitForTimeout(400);
@@ -356,6 +358,7 @@ await step(21, 'Exportar y restaurar copias', async () => {
   await Promise.all([page.waitForEvent('load', { timeout: 60000 }), page.locator('[data-testid=ask-ok]').click()]); await page.waitForTimeout(800);
   await login('1234'); await page.waitForSelector('nav.bottom');
   await go('cobranzas'); await page.waitForTimeout(400);
+  await page.locator('[data-testid=view-debts]').click(); await page.waitForTimeout(300);
   const t = await text(); assert(t.includes('200.00') && t.includes('1,600.00'), 'Restauración incompleta');
   await go('documentos'); await page.waitForTimeout(300); assert((await text()).includes('1 archivo'), 'Adjuntos no restaurados');
 });
@@ -456,6 +459,7 @@ await step(27, 'Cierre del día: sumar viajes y reprogramar todas las deudas del
   await page.evaluate(h => { location.hash = h; }, debtUrl); await page.waitForTimeout(500);
   const t = await text(); assert(t.includes('a ' + f) && t.includes('Cliente paga a fin de mes'), 'Deuda del día no se reprogramó');
   await go('cobranzas'); await page.waitForTimeout(300);
+  await page.locator('[data-testid=view-debts]').click(); await page.waitForTimeout(300);
   await page.getByRole('button', { name: 'Reprogramadas' }).click(); await page.waitForTimeout(300);
   assert((await page.locator('main .item').count()) >= n, 'No aparecen todas como reprogramadas');
 });
@@ -481,7 +485,8 @@ await step(28, 'Registrar viaje más rápido (repetir, autocompletar, + / −, g
   assert(await page.locator('#f-unitPrice').inputValue() !== '0' && (await page.locator('#f-origin').inputValue()) !== '', 'No autocompletó con el último viaje del cliente');
   await go('viajes'); await page.waitForTimeout(400);
   const count1 = Number(((await text()).match(/(\d+) registros/) || [])[1] || 0);
-  assert(count1 === count0 + 2, `Se esperaban ${count0 + 2} registros, hay ${count1}`);
+  // 2 viajes con «Guardar y otro» + 2 con «Guardar»: cada viaje se guarda por separado
+  assert(count1 === count0 + 4, `Se esperaban ${count0 + 4} registros (viajes individuales), hay ${count1}`);
 });
 
 await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y sin Internet)', async () => {
@@ -523,6 +528,62 @@ await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y si
   await go('inicio'); await page.waitForTimeout(700); await shot('v2-pc-oscuro');
   await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(400); await shot('v2-pc-claro');
   await page.setViewportSize({ width: 390, height: 844 });
+});
+
+await step(30, 'Varios viajes = viajes individuales, «VIAJE DE DESMONTE», cuenta por cliente y abono a la cuenta', async () => {
+  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(200); // volver a oscuro
+  await go('clientes/nuevo'); await fill('name', 'Transportes Sur SAC'); await save();
+  await go('viajes'); await page.waitForTimeout(300);
+  const c0 = Number(((await text()).match(/(\d+) registros/) || [])[1] || 0);
+  // ayer: 2 viajes de desmonte a 100
+  await go('viajes/nuevo'); await page.waitForTimeout(300);
+  await selLabel('clientId', 'Transportes Sur SAC'); await page.waitForTimeout(300);
+  assert(await page.locator('#f-material').inputValue() === 'Desmonte', 'Desmonte no viene primero por defecto');
+  await fill('date', plus(-1)); await fill('origin', 'Obra Surco'); await fill('destination', 'Botadero'); await fill('unitPrice', 100);
+  await page.getByRole('button', { name: 'Sumar un viaje' }).click(); await page.waitForTimeout(200);
+  assert((await text()).includes('Se guardarán 2 viajes individuales'), 'No avisa que se separan los viajes');
+  await save();
+  assert((await page.locator('.toast').innerText()).includes('2 viajes guardados por separado'), 'Sin aviso de viajes separados');
+  // hoy: 1 viaje de arena a 150
+  await go('viajes/nuevo'); await page.waitForTimeout(300);
+  await selLabel('clientId', 'Transportes Sur SAC'); await page.waitForTimeout(300);
+  await page.locator('.chips.mat [data-v=Arena]').click(); await fill('unitPrice', 150); await save();
+  await go('viajes'); await page.waitForTimeout(300);
+  const t = await text(); const c1 = Number((t.match(/(\d+) registros/) || [])[1] || 0);
+  assert(c1 === c0 + 3, `Se esperaban 3 registros nuevos, hay ${c1 - c0}`);
+  assert(t.includes('VIAJE DE DESMONTE') && t.includes('VIAJE DE ARENA'), 'No se ve VIAJE DE DESMONTE en la lista');
+  // cobranzas por cliente
+  await go('cobranzas'); await page.waitForTimeout(300);
+  await page.locator('[data-testid=view-clients]').click(); await page.waitForTimeout(300);
+  const acc = page.locator('[data-testid=account]', { hasText: 'Transportes Sur SAC' });
+  assert((await acc.innerText()).includes('350.00') && (await acc.innerText()).includes('3 viaje(s) por pagar'), 'Cuenta agrupada incorrecta: ' + await acc.innerText());
+  await shot('v4-cobranzas-por-cliente');
+  await acc.locator('.tap').click(); await page.waitForTimeout(400);
+  const d = await text();
+  assert(d.includes('Ayer') && d.includes('Hoy') && d.split('VIAJE DE DESMONTE').length === 3 && d.includes('VIAJE DE ARENA'), 'Detalle por fecha y viaje incorrecto: ' + d.slice(0, 400));
+  assert((await page.locator('[data-testid=acc-trips]').innerText()) === '3', 'Viajes por pagar incorrecto');
+  await shot('v4-cuenta-cliente');
+  // abono a la cuenta de 150: paga el viaje más antiguo (100) y 50 del siguiente
+  await page.locator('[data-testid=acc-pay]').click(); await page.waitForTimeout(300);
+  await page.locator('[data-testid=acc-amount]').fill('150'); await page.waitForTimeout(200);
+  const plan = await page.locator('[data-testid=acc-plan]').innerText();
+  assert(/100\.00 ✓/.test(plan) && plan.includes('50.00'), 'Reparto del abono incorrecto: ' + plan);
+  await shot('v4-abono-cuenta');
+  await page.locator('[data-testid=acc-save]').click(); await page.waitForTimeout(600);
+  assert((await page.locator('[data-testid=acc-balance]').innerText()).includes('200.00'), 'Saldo de la cuenta no bajó a 200');
+  assert((await page.locator('[data-testid=acc-trips]').innerText()) === '2', 'El viaje pagado sigue como pendiente');
+  // el asistente responde cuántos viajes debe el cliente
+  await go('asistente'); await page.waitForTimeout(300);
+  await page.locator('#chat-q').fill('cuantos viajes me debe transportes sur'); await page.locator('.chat-in button').click(); await page.waitForTimeout(800);
+  let a = await page.locator('.bubble.bot').last().innerText();
+  assert(a.includes('2 viaje(s)') && a.includes('200.00'), 'Asistente: ' + a.slice(0, 200));
+  await page.locator('#chat-q').fill('y desde cuando?'); await page.locator('.chat-in button').click(); await page.waitForTimeout(800);
+  a = await page.locator('.bubble.bot').last().innerText();
+  assert(a.includes('Transportes Sur'), 'El asistente no recordó el cliente: ' + a.slice(0, 200));
+  await page.locator('#chat-q').fill('quien me debe mas'); await page.locator('.chat-in button').click(); await page.waitForTimeout(800);
+  a = await page.locator('.bubble.bot').last().innerText();
+  assert(a.includes('El que más debe es'), 'Asistente ranking: ' + a.slice(0, 200));
+  await shot('v4-asistente');
 });
 
 await ctx.close();

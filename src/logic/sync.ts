@@ -21,7 +21,14 @@ const LS = {
 };
 
 /** Configuración del proyecto Firebase de P&R GROUP (no es secreta: la protegen las reglas). */
-export const DEFAULT_CONFIG: Record<string, string> | null = null;
+export const DEFAULT_CONFIG: Record<string, string> | null = {
+  apiKey: 'AIzaSyAoZ3pclvLTDXShiJgzAHbaXmTLxPdan-w',
+  authDomain: 'pr-group-239ef.firebaseapp.com',
+  projectId: 'pr-group-239ef',
+  storageBucket: 'pr-group-239ef.firebasestorage.app',
+  messagingSenderId: '775412263737',
+  appId: '1:775412263737:web:b573fd78f8540920fa16e8',
+};
 
 export function getConfig(): Record<string, string> | null {
   try { return JSON.parse(localStorage.getItem(LS.cfg) || 'null') || DEFAULT_CONFIG; } catch { return DEFAULT_CONFIG; }

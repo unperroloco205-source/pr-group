@@ -6,7 +6,7 @@ import { Badge, Empty, F, Page, Search, Sheet, WaButton, ask, byUnit, go, savedM
 import { Icon } from '../ui/icons';
 import { CrudForm, type Fd } from './crud';
 import { addDays, dtKey, fdate, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
-import { deleteOperation, saveOperation, MODE_LABEL } from '../logic/ops';
+import { deleteOperation, saveOperation, saveTrips, tripTitle, MATERIALS, MODE_LABEL } from '../logic/ops';
 import { info, STATUS_LABEL, type RInfo } from '../logic/receivables';
 
 // ================= CLIENTES =================
@@ -80,9 +80,9 @@ export async function repeatTrip(t: Trip, names: { client: string; unit: string 
   if (!await ask(`¿Registrar otro viaje igual, ahora (${fdate(today())} ${nowTime()})?\n\n${detail}`, 'Sí, repetir')) return null;
   try {
     const rec: any = { ...pick(t), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes };
-    const saved = await saveOperation('viaje', rec);
-    toast(savedMsg('Viaje repetido y guardado'));
-    return saved;
+    const saved = await saveTrips(rec);
+    toast(savedMsg(saved.length > 1 ? `${saved.length} viajes repetidos y guardados por separado` : 'Viaje repetido y guardado'));
+    return saved[0];
   } catch (e: any) { toast('No se pudo guardar: ' + (e.message || e), 'bad'); return null; }
 }
 
@@ -107,7 +107,7 @@ export function Trips() {
         <em>Ver día ›</em>
       </button>
       {items.map(({ r, st }) => <div key={r.id} className="item trip">
-        <button className="tap" onClick={() => go('viajes/' + r.id)}><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)} · {r.trips} viaje(s){r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></button>
+        <button className="tap" onClick={() => go('viajes/' + r.id)}><span className="vt">{tripTitle(r)}</span><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)}{r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></button>
         <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
         <button className="rep" aria-label="Repetir viaje" title="Repetir viaje" data-testid="repeat-btn" onClick={() => repeatTrip(r, { client: cn(r.clientId), unit: un(r.unitId) })}><Icon n="repeat" s={20} /></button>
       </div>)}
@@ -229,10 +229,10 @@ export const tripSchema: Fd[] = [
   { k: 'date', l: 'Fecha', t: 'date', req: true },
   { k: 'time', l: 'Hora', t: 'time', req: true },
   { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
-  { k: 'material', l: 'Material' },
+  { k: 'material', l: 'Material', t: 'chips', o: MATERIALS, wide: true },
   { k: 'origin', l: 'Origen' },
   { k: 'destination', l: 'Destino' },
-  { k: 'trips', l: 'N° de viajes', t: 'stepper', req: true },
+  { k: 'trips', l: 'N° de viajes', t: 'stepper', req: true, hint: f => !f.id && Number(f.trips) > 1 ? `Se guardarán ${f.trips} viajes individuales, cada uno con su propia deuda.` : '' },
   { k: 'unitPrice', l: 'Precio por viaje (S/)', t: 'number', perm: 'precios' },
   { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios', hint: priceHint },
   { k: 'payMode', l: 'Forma de pago', t: 'seg', o: [['credito', 'A crédito'], ['contado', 'Pagado al contado']], perm: 'precios' },
@@ -262,7 +262,7 @@ export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
   const cn = useClientName(); const un = useUnitName();
   const freq = useFrequent();
   const [lastClient, setLastClient] = useState<string>(prefill?.clientId || '');
-  const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', ...base });
+  const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', material: 'Desmonte', ...base });
   return <CrudForm table="trips" id={id} title="Viaje" schema={tripSchema}
     defaults={fresh(prefill || {})}
     compute={f => {
@@ -271,7 +271,7 @@ export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
       if (!id && f.clientId && f.clientId !== lastClient) {
         setTimeout(() => setLastClient(f.clientId));
         const last = freq.byClient(f.clientId);
-        if (last) for (const k of ROUTE_KEYS) if (k !== 'clientId' && (f[k] === undefined || f[k] === '' || f[k] === 0 || k === 'unitPrice' && !Number(f.unitPrice))) c[k] = (last as any)[k];
+        if (last) for (const k of ROUTE_KEYS) if (k !== 'clientId' && (f[k] === undefined || f[k] === '' || f[k] === 0 || k === 'unitPrice' && !Number(f.unitPrice) || k === 'material' && f.material === 'Desmonte' && last.material)) c[k] = (last as any)[k];
         if (last) c.total = round2((Number(f.trips) || 0) * (Number(c.unitPrice ?? f.unitPrice) || 0));
       }
       return c;
@@ -284,7 +284,7 @@ export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
     </div>}
     again={f => fresh({ ...pick(f), trips: f.trips })}
     validate={f => !f.clientId ? 'Elige el cliente' : !f.unitId ? 'Elige la unidad' : f.hourEnd && f.hourStart && f.hourEnd < f.hourStart ? 'El horómetro final no puede ser menor que el inicial' : null}
-    onSave={async f => { const s = await saveOperation('viaje', f); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'viaje', s.id); }}
+    onSave={async f => { const ss = await saveTrips(f); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'viaje', ss[0].id); return ss.length > 1 ? savedMsg(`${ss.length} viajes guardados por separado`) : undefined; }}
     onDelete={id => deleteOperation('viaje', id)}
     extra={f => id && <div className="actions"><button type="button" className="btn primary" onClick={async () => { if (await repeatTrip(f, { client: cn(f.clientId), unit: un(f.unitId) })) go('viajes'); }}><Icon n="repeat" s={18} /> Repetir viaje</button>
       <button type="button" className="btn" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify(pick(f))); go('viajes/nuevo/repetir'); }}>Repetir con cambios</button>

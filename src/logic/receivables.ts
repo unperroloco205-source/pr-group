@@ -69,3 +69,20 @@ export function dueAlarms(rs: Receivable[], payments: Payment[], extra: number[]
   }
   return out.sort((a, b) => b.offset - a.offset);
 }
+
+/** Orden de cobro: primero la deuda más antigua (fecha acordada, luego fecha de emisión). */
+export const oldestFirst = (a: Receivable, b: Receivable) => a.dueDate.localeCompare(b.dueDate) || a.issueDate.localeCompare(b.issueDate) || (a.createdAt || 0) - (b.createdAt || 0);
+
+/** Reparte un abono a la cuenta del cliente entre sus deudas abiertas, empezando por la más antigua. */
+export function allocate(amount: number, open: { r: Receivable; balance: number }[]): { r: Receivable; amount: number; full: boolean }[] {
+  let left = round2(amount);
+  const out: { r: Receivable; amount: number; full: boolean }[] = [];
+  for (const x of [...open].sort((a, b) => oldestFirst(a.r, b.r))) {
+    if (left <= 0) break;
+    if (x.balance <= 0) continue;
+    const a = round2(Math.min(left, x.balance));
+    out.push({ r: x.r, amount: a, full: a >= x.balance });
+    left = round2(left - a);
+  }
+  return out;
+}

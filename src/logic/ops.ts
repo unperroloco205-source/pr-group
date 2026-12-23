@@ -2,6 +2,23 @@ import { db, type Trip, type Rental, type Quote, type Unit, type MaintPlan, type
 import { save, remove, alive, getSetting, setSetting } from '../data';
 import { addDays, diffDays, round2, today, fdate } from './format';
 
+/** Título de un viaje para cobranzas: «VIAJE DE DESMONTE». */
+export const tripTitle = (t: { material?: string; trips?: number }) => (t.trips && t.trips > 1 ? `${t.trips} VIAJES` : 'VIAJE') + (t.material?.trim() ? ' DE ' + t.material.trim().toUpperCase() : '');
+export const MATERIALS = ['Desmonte', 'Afirmado', 'Arena', 'Piedra', 'Hormigón', 'Tierra'];
+
+/**
+ * Guarda viajes nuevos: si el N° de viajes es 2 o más, se registran como viajes INDIVIDUALES
+ * (uno por viaje, cada uno con su propia deuda). Al editar un viaje existente se guarda tal cual.
+ */
+export async function saveTrips(rec: any): Promise<any[]> {
+  const n = Math.max(1, Math.round(Number(rec.trips) || 1));
+  if (rec.id || n === 1) return [await saveOperation('viaje', { ...rec, trips: rec.id ? rec.trips : 1 })];
+  const out: any[] = [];
+  const price = round2(Number(rec.unitPrice) || 0);
+  for (let i = 0; i < n; i++) out.push(await saveOperation('viaje', { ...rec, id: undefined, receivableId: undefined, trips: 1, total: price }));
+  return out;
+}
+
 /** Guarda viaje o alquiler y mantiene su cuenta por cobrar vinculada. */
 export async function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Trip & Rental>): Promise<any> {
   const table = kind === 'viaje' ? 'trips' : 'rentals';
@@ -11,7 +28,7 @@ export async function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Tri
   const credit = client?.creditDays ?? 0;
   const due = saved.dueDate || addDays(issue, saved.payMode === 'contado' ? 0 : credit);
   const desc = kind === 'viaje'
-    ? `Viaje ${fdate(saved.date)}${saved.time ? ' ' + saved.time : ''} ${saved.origin || ''}${saved.destination ? ' -> ' + saved.destination : ''}${saved.material ? ' (' + saved.material + ')' : ''}`.trim()
+    ? [tripTitle(saved), fdate(saved.date) + (saved.time ? ' ' + saved.time : ''), saved.origin || saved.destination ? `${saved.origin || '?'} → ${saved.destination || '?'}` : ''].filter(Boolean).join(' · ')
     : `Alquiler ${fdate(saved.startDate)}${saved.endDate ? ' al ' + fdate(saved.endDate) : ''} (${saved.quantity} ${saved.mode})`;
   let r: Receivable | undefined = saved.receivableId ? await db.receivables.get(saved.receivableId) : undefined;
   // alquiler activo sin total aún: no genera deuda todavía

@@ -61,3 +61,9 @@ export function download(blob: Blob, filename: string) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
+/** Estado de cuenta del cliente para WhatsApp: deudas abiertas agrupadas por fecha. */
+export function accountMessage(c: Client | undefined, company: string, days: { date: string; items: { title: string; time?: string; balance: number }[] }[], total: number) {
+  const lines = days.map(d => `*${fdate(d.date)}*\n` + d.items.map(i => `• ${i.title}${i.time ? ' ' + i.time : ''}: ${money(i.balance)}`).join('\n')).join('\n\n');
+  return `Estimado(a) ${c?.name || ''}:\n\nLe saluda ${company}. Le enviamos su estado de cuenta pendiente:\n\n${lines}\n\n*Total pendiente: ${money(total)}*\n\nAgradeceremos su pago o confirmación. ¡Gracias!`;
+}

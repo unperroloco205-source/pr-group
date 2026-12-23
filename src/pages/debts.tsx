@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type Receivable } from '../db';
+import { db, type Receivable, type Trip, type Client } from '../db';
 import { alive, getSetting, remove, save } from '../data';
 import { Attachments, Badge, Empty, F, Kpi, Page, Search, Sheet, ask, byUnit, go, toast, useClientName, useUnitFilter, useUnitName, useForm, WaButton } from '../ui/kit';
 import { CrudForm, type Fd } from './crud';
 import { addDays, fdate, fdatetime, fdt, money, nowTime, round2, today } from '../logic/format';
-import { info, schedule, STATUS_LABEL, type RStatus, type RInfo } from '../logic/receivables';
-import { debtMessage, download } from '../logic/whatsapp';
+import { allocate, info, oldestFirst, schedule, STATUS_LABEL, type RStatus, type RInfo } from '../logic/receivables';
+import { tripTitle } from '../logic/ops';
+import { dayLabel } from './ops';
+import { accountMessage, debtMessage, download } from '../logic/whatsapp';
 import { buildIcs } from '../logic/ics';
 import { DEFAULT_COMPANY } from '../logic/pdf';
 
@@ -22,7 +24,22 @@ export function useDebts(): Row[] {
 }
 
 export function Debts({ clientId }: { clientId?: string }) {
+  const [view, setView] = useState<'cliente' | 'deuda'>(() => (localStorage.getItem('pr_debt_view') as any) || 'cliente');
+  const pick = (v: 'cliente' | 'deuda') => { localStorage.setItem('pr_debt_view', v); setView(v); };
+  if (!clientId && view === 'cliente') return <Accounts onView={pick} />;
+  return <DebtList clientId={clientId} onView={clientId ? undefined : pick} />;
+}
+
+function ViewToggle({ v, onView }: { v: 'cliente' | 'deuda'; onView: (v: 'cliente' | 'deuda') => void }) {
+  return <div className="seg view-toggle" role="radiogroup" aria-label="Ver cobranzas">
+    <button role="radio" aria-checked={v === 'cliente'} className={v === 'cliente' ? 'on' : ''} onClick={() => onView('cliente')} data-testid="view-clients">Por cliente</button>
+    <button role="radio" aria-checked={v === 'deuda'} className={v === 'deuda' ? 'on' : ''} onClick={() => onView('deuda')} data-testid="view-debts">Por deuda</button>
+  </div>;
+}
+
+function DebtList({ clientId, onView }: { clientId?: string; onView?: (v: 'cliente' | 'deuda') => void }) {
   const rows = useDebts();
+  const trips = useTripMap();
   const cn = useClientName(); const un = useUnitName();
   const [flt, setFlt] = useState('abiertas');
   const [q, setQ] = useState('');
@@ -40,13 +57,15 @@ export function Debts({ clientId }: { clientId?: string }) {
       <Kpi label="Vencido" k="bad" value={sum(open.filter(x => x.i.status === 'vencida'))} onClick={() => setFlt('vencida')} />
       <Kpi label="Por vencer (3 días)" k="warn" value={sum(open.filter(x => x.i.status === 'por_vencer'))} onClick={() => setFlt('por_vencer')} />
     </div>
+    {onView && <ViewToggle v="deuda" onView={onView} />}
     <div className="chips">{FILTERS.map(([k, l]) => <button key={k} className={flt === k ? 'on' : ''} onClick={() => setFlt(k)}>{l}</button>)}</div>
     <Search value={q} onChange={setQ} placeholder="Buscar cliente o concepto" />
     {!list.length && <Empty>No hay cuentas en este filtro.</Empty>}
     <div className="list">{list.map(x => <div key={x.r.id} className="item debt">
       <button className="grow tap" onClick={() => go('cobranzas/' + x.r.id)}>
+        <span className="vt">{debtTitle(x.r, trips)}</span>
         <b>{cn(x.r.clientId)}</b>
-        <small>{x.r.description}</small>
+        <small>{debtSub(x.r, trips)}</small>
         <small>Vence {fdate(x.r.dueDate)} · {un(x.r.unitId)} · Original {money(x.r.amount)}{x.i.paid ? ' · Abonado ' + money(x.i.paid) : ''}</small>
       </button>
       <div className="right">
@@ -58,6 +77,153 @@ export function Debts({ clientId }: { clientId?: string }) {
     </div>)}</div>
     {pay && <PaymentSheet row={pay} onClose={() => setPay(null)} />}
   </Page>;
+}
+
+/** Viajes por id (para mostrar «VIAJE DE DESMONTE» en cada deuda). */
+export function useTripMap(): Map<string, Trip> {
+  return useLiveQuery(async () => new Map((await db.trips.toArray()).map(t => [t.id, t] as const))) || new Map();
+}
+export function debtTitle(r: Receivable, trips: Map<string, Trip>) {
+  const t = r.sourceType === 'viaje' && r.sourceId ? trips.get(r.sourceId) : undefined;
+  if (t) return tripTitle(t);
+  if (r.sourceType === 'alquiler') return 'ALQUILER';
+  return r.description.toUpperCase();
+}
+export function debtSub(r: Receivable, trips: Map<string, Trip>) {
+  const t = r.sourceType === 'viaje' && r.sourceId ? trips.get(r.sourceId) : undefined;
+  if (t) return [fdate(t.date) + (t.time ? ' ' + t.time : ''), t.origin || t.destination ? `${t.origin || '?'} → ${t.destination || '?'}` : ''].filter(Boolean).join(' · ');
+  return r.sourceType === 'otro' ? fdate(r.issueDate) : r.description;
+}
+
+type Acc = { c: Client | undefined; id: string; open: Row[]; balance: number; over: number; trips: number; oldest?: string };
+function useAccounts(): Acc[] {
+  const rows = useDebts();
+  const clients = useLiveQuery(() => db.clients.toArray()) || [];
+  const trips = useTripMap();
+  const m = new Map<string, Acc>();
+  for (const x of rows) {
+    if (x.i.balance <= 0) continue;
+    const a = m.get(x.r.clientId) || { c: clients.find(c => c.id === x.r.clientId), id: x.r.clientId, open: [], balance: 0, over: 0, trips: 0 };
+    a.open.push(x); a.balance = round2(a.balance + x.i.balance);
+    if (x.i.status === 'vencida') a.over = round2(a.over + x.i.balance);
+    const t = x.r.sourceId ? trips.get(x.r.sourceId) : undefined;
+    if (x.r.sourceType === 'viaje') a.trips += t?.trips || 1;
+    if (!a.oldest || x.r.issueDate < a.oldest) a.oldest = x.r.issueDate;
+    m.set(x.r.clientId, a);
+  }
+  return [...m.values()].sort((a, b) => b.over - a.over || b.balance - a.balance);
+}
+
+/** Cobranzas agrupadas por cliente: un saldo por cliente y botón para abonar a su cuenta. */
+function Accounts({ onView }: { onView: (v: 'cliente' | 'deuda') => void }) {
+  const acc = useAccounts();
+  const [q, setQ] = useState('');
+  const [pay, setPay] = useState<Acc | null>(null);
+  const list = acc.filter(a => (a.c?.name || '').toLowerCase().includes(q.toLowerCase()));
+  const tot = round2(acc.reduce((s, a) => s + a.balance, 0)), over = round2(acc.reduce((s, a) => s + a.over, 0));
+  return <Page title="Cobranzas" backTo={false} actions={<button className="btn primary" onClick={() => go('cobranzas/nueva')}>+ Deuda</button>}>
+    <div className="kpis">
+      <Kpi label="Te deben en total" value={money(tot)} />
+      <Kpi label="Vencido" k="bad" value={money(over)} />
+      <Kpi label="Clientes con deuda" value={String(acc.length)} />
+    </div>
+    <ViewToggle v="cliente" onView={onView} />
+    <Search value={q} onChange={setQ} placeholder="Buscar cliente" />
+    {!list.length && <Empty>Nadie te debe. Todo está cobrado. 👍</Empty>}
+    <div className="acc-list">{list.map(a => <div key={a.id} className="acc" data-testid="account">
+      <button className="tap" onClick={() => go('cobranzas/cliente/' + a.id)}>
+        <div className="acc-top"><b>{a.c?.name || '—'}</b><em className={a.over ? 'bad-t' : ''}>{money(a.balance)}</em></div>
+        <small>{a.trips ? `${a.trips} viaje(s) por pagar` : `${a.open.length} deuda(s)`}{a.oldest ? ` · desde ${fdate(a.oldest)}` : ''}</small>
+        {a.over > 0 && <small className="bad-t">Vencido {money(a.over)}</small>}
+      </button>
+      <div className="acc-actions">
+        <button className="btn small" onClick={() => go('cobranzas/cliente/' + a.id)}>Ver detalle</button>
+        <button className="btn small primary" onClick={() => setPay(a)} data-testid="acc-pay">Abonar a la cuenta</button>
+      </div>
+    </div>)}</div>
+    {pay && <AccountPaySheet clientId={pay.id} name={pay.c?.name || ''} open={pay.open} onClose={() => setPay(null)} />}
+  </Page>;
+}
+
+/** Cuenta de un cliente: deudas desglosadas por fecha y viaje, abono a la cuenta y estado de cuenta por WhatsApp. */
+export function ClientAccount({ clientId }: { clientId: string }) {
+  const rows = useDebts().filter(x => x.r.clientId === clientId);
+  const trips = useTripMap();
+  const c = useLiveQuery(() => db.clients.get(clientId), [clientId]);
+  const company = useLiveQuery(() => getSetting('company', DEFAULT_COMPANY));
+  const [sheet, setSheet] = useState<'' | 'pay' | 'all'>('');
+  const [showPaid, setShowPaid] = useState(false);
+  const open = rows.filter(x => x.i.balance > 0).sort((a, b) => oldestFirst(a.r, b.r));
+  const paid = rows.filter(x => x.i.balance <= 0).sort((a, b) => b.r.issueDate.localeCompare(a.r.issueDate));
+  const bal = round2(open.reduce((s, x) => s + x.i.balance, 0));
+  const over = round2(open.filter(x => x.i.status === 'vencida').reduce((s, x) => s + x.i.balance, 0));
+  const nTrips = open.reduce((s, x) => s + (x.r.sourceType === 'viaje' ? (x.r.sourceId && trips.get(x.r.sourceId)?.trips) || 1 : 0), 0);
+  const dateOf = (x: Row) => (x.r.sourceId && trips.get(x.r.sourceId)?.date) || x.r.issueDate;
+  const group = (list: Row[]) => { const m = new Map<string, Row[]>(); list.forEach(x => m.set(dateOf(x), [...(m.get(dateOf(x)) || []), x])); return [...m].sort((a, b) => a[0].localeCompare(b[0])); };
+  const days = group(open);
+  const msg = accountMessage(c, company?.name || 'P&R GROUP', days.map(([d, xs]) => ({ date: d, items: xs.map(x => ({ title: debtTitle(x.r, trips), time: x.r.sourceId ? trips.get(x.r.sourceId)?.time : undefined, balance: x.i.balance })) })), bal);
+  const item = (x: Row) => <button key={x.r.id} className="item debt tap acc-item" onClick={() => go('cobranzas/' + x.r.id)} data-testid="acc-item">
+    <span className="grow"><span className="vt">{debtTitle(x.r, trips)}</span>
+      <small>{debtSub(x.r, trips)} · vence {fdate(x.r.dueDate)}{x.i.paid ? ` · abonado ${money(x.i.paid)}` : ''}</small></span>
+    <span className="right"><b className={x.i.status === 'vencida' ? 'bad-t' : ''}>{money(x.i.balance > 0 ? x.i.balance : x.r.amount)}</b><Badge k={x.i.status}>{STATUS_LABEL[x.i.status]}</Badge></span>
+  </button>;
+  return <Page title={c?.name || 'Cuenta del cliente'}>
+    <div className="card acc-head">
+      <div className="kpis three">
+        <div><span>Saldo total</span><b data-testid="acc-balance" className={bal > 0 ? 'bad-t' : 'ok-t'}>{money(bal)}</b></div>
+        <div><span>Vencido</span><b>{money(over)}</b></div>
+        <div><span>Viajes por pagar</span><b data-testid="acc-trips">{nTrips}</b></div>
+      </div>
+      <div className="actions">
+        {bal > 0 && <button className="btn primary" onClick={() => setSheet('pay')} data-testid="acc-pay">Abonar a la cuenta</button>}
+        {bal > 0 && <button className="btn" onClick={() => setSheet('all')}>Pagó todo</button>}
+        {bal > 0 && <WaButton number={c?.whatsapp} text={msg} label="Estado de cuenta" />}
+        <button className="btn ghost" onClick={() => go('clientes/' + clientId)}>Ficha del cliente</button>
+      </div>
+    </div>
+    {!open.length && <Empty>Este cliente no tiene deudas pendientes. 👍</Empty>}
+    {days.map(([d, xs]) => <div key={d} className="list acc-day">
+      <div className="dayhead static"><b>{dayLabel(d)}</b><span>{xs.length} · {money(xs.reduce((s, x) => s + x.i.balance, 0))}</span></div>
+      {xs.map(item)}
+    </div>)}
+    {paid.length > 0 && <button className="btn ghost block" onClick={() => setShowPaid(!showPaid)}>{showPaid ? 'Ocultar pagadas' : `Ver pagadas (${paid.length})`}</button>}
+    {showPaid && <div className="list">{paid.slice(0, 60).map(item)}</div>}
+    {sheet && <AccountPaySheet clientId={clientId} name={c?.name || ''} open={open} all={sheet === 'all'} onClose={() => setSheet('')} />}
+  </Page>;
+}
+
+/** Abono a la cuenta del cliente: se reparte desde la deuda más antigua. */
+function AccountPaySheet({ clientId, name, open, all, onClose }: { clientId: string; name: string; open: Row[]; all?: boolean; onClose: () => void }) {
+  const total = round2(open.reduce((s, x) => s + x.i.balance, 0));
+  const trips = useTripMap();
+  const { f, txt, numb, set } = useForm<any>({ date: today(), time: nowTime(), amount: all ? total : '', method: 'Efectivo', reference: '', attachmentIds: [] });
+  const amt = round2(Number(f.amount) || 0);
+  const plan = allocate(Math.min(amt, total), open.map(x => ({ r: x.r, balance: x.i.balance })));
+  return <Sheet title={all ? 'Pagó toda la cuenta' : 'Abonar a la cuenta'} onClose={onClose}>
+    <p className="muted"><b>{name}</b> · Saldo total: <b>{money(total)}</b>. El abono cubre primero la deuda más antigua.</p>
+    <form onSubmit={async e => {
+      e.preventDefault();
+      if (!(amt > 0)) return toast('Ingresa un monto mayor a cero', 'bad');
+      if (amt > total + 0.001) return toast(`El abono no puede superar el saldo total (${money(total)})`, 'bad');
+      const group = 'acc-' + Date.now();
+      for (const p of plan) await save('payments', { receivableId: p.r.id, clientId, unitId: p.r.unitId, date: f.date, time: f.time, amount: p.amount, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds, notes: 'Abono a la cuenta', group } as any);
+      const done = plan.filter(p => p.full).length;
+      toast(amt >= total ? 'Cuenta pagada por completo ✓' : `Abono de ${money(amt)} registrado: ${done} deuda(s) pagada(s). Nuevo saldo ${money(total - amt)}`);
+      onClose();
+    }}>
+      <div className="grid">
+        <F label="Monto (S/)"><input {...numb('amount')} autoFocus required data-testid="acc-amount" /></F>
+        <F label="Fecha"><input type="date" {...txt('date')} required /></F>
+        <F label="Hora"><input type="time" {...txt('time')} /></F>
+        <F label="Medio de pago"><select {...txt('method')}>{['Efectivo', 'Transferencia', 'Yape', 'Plin', 'Depósito', 'Cheque', 'Otro'].map(m => <option key={m}>{m}</option>)}</select></F>
+        <F label="N° operación / referencia"><input {...txt('reference')} /></F>
+      </div>
+      {plan.length > 0 && <div className="alloc" data-testid="acc-plan"><span>Se aplicará así:</span>
+        {plan.map(p => <div key={p.r.id}><small>{debtTitle(p.r, trips)} · {debtSub(p.r, trips)}</small><b>{money(p.amount)}{p.full ? ' ✓' : ''}</b></div>)}</div>}
+      <Attachments ids={f.attachmentIds} onChange={ids => set('attachmentIds', ids)} label="Comprobante" ownerType="payment" />
+      <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button className="btn primary" type="submit" data-testid="acc-save">Guardar abono</button></div>
+    </form>
+  </Sheet>;
 }
 
 function PaymentSheet({ row, onClose, full }: { row: Row; onClose: () => void; full?: boolean }) {

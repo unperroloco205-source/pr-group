@@ -4,7 +4,7 @@ import type { Perm } from '../db';
 import { Empty, Page } from '../ui/kit';
 import { Dashboard, MoreMenu, OpsMenu } from './home';
 import { ClientForm, Clients, RentalForm, Rentals, TripDay, TripForm, Trips } from './ops';
-import { DebtDetail, DebtForm, Debts } from './debts';
+import { DebtDetail, DebtForm, Debts, ClientAccount } from './debts';
 import { QuoteForm, QuoteView, Quotes } from './quotes';
 import { DocForm, DocList, ExpenseForm, ExpenseList, Fleet, FuelForm, FuelList, HourForm, HourList, MaintForm, MaintList, PlanForm, UnitDetail, UnitForm } from './fleet';
 import { ChecklistForm, ChecklistList, IncidentForm, IncidentList } from './checklist';
@@ -48,7 +48,7 @@ export function Router({ route }: { route: string[] }) {
       return <QuoteView id={a} />;
     case 'cobranzas':
       if (!a) return <Debts />;
-      if (a === 'cliente') return <Debts key={b} clientId={b} />;
+      if (a === 'cliente') return <ClientAccount key={b} clientId={b} />;
       if (NEW.includes(a)) return <DebtForm />;
       if (a === 'editar') return <DebtForm id={b} />;
       return <DebtDetail key={a} id={a} />;

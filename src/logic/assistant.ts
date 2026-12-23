@@ -12,7 +12,7 @@ export interface AItem { title: string; sub?: string; right?: string; href?: str
 export interface Answer { text: string; items?: AItem[]; more?: number }
 
 export const SUGGESTIONS = [
-  '¿Cuántos viajes hice esta semana?', '¿Quién me debe?', '¿Cuánto gasté este mes?', '¿Cuánto combustible cargué este mes?',
+  '¿Quién me debe más?', '¿Cuántos viajes me deben?', '¿Cuántos viajes de desmonte hice este mes?', '¿Cuántos viajes hice esta semana?', '¿Quién me debe?', '¿Cuánto gasté este mes?', '¿Cuánto combustible cargué este mes?',
   '¿Cuál fue el último viaje?', 'Deudas vencidas', '¿Cuánto cobré hoy?', 'Utilidad de este mes', 'Próximo mantenimiento', 'Documentos por vencer',
 ];
 
@@ -57,6 +57,16 @@ export function parsePeriod(q: string, now = today(), def: 'mes' | 'todo' = 'mes
   return def === 'mes' ? { ...month(y, m, 'este mes'), explicit: false } : { from: '2000-01-01', to: '2999-12-31', label: 'desde el inicio', explicit: false };
 }
 
+const ctx: { clientId?: string } = {};
+function lev(a: string, b: string) {
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return dp[a.length][b.length];
+}
+const tripTitle = (t: any) => 'viaje' + (t?.material ? ' de ' + String(t.material).toLowerCase() : '');
+
 const STOP = new Set(['sac', 'eirl', 'srl', 'sa', 'saa', 'de', 'del', 'la', 'el', 'los', 'las', 'y', 'e', 'grupo', 'empresa', 'constructora', 'inversiones', 'servicios', 'corporacion']);
 
 async function load() {
@@ -79,12 +89,21 @@ export async function ask(question: string, now = today()): Promise<Answer> {
     return q.includes(c) || q.includes(c.replace(/\s/g, '')) || (dig && new RegExp(`${norm(u.brand).split(' ').pop() || 'howo'}\\s*0*${Number(dig)}(\\D|$)`).test(q)) || (dig && new RegExp(`(unidad|carro|volquete|camion)\\s*0*${Number(dig)}(\\D|$)`).test(q)) || (u.plate && q.includes(norm(u.plate)));
   });
   let client: any, best = 0;
+  const qw = q.split(' ').filter(w => w.length > 2 && !STOP.has(w));
   for (const c of d.clients) {
-    const toks = norm(c.name).split(' ').filter(t => t.length > 2 && !STOP.has(t));
-    const score = toks.filter(t => new RegExp('(^|\\s)' + t + '(\\s|$)').test(q)).length / Math.max(1, toks.length) + (c.ruc && q.includes(c.ruc) ? 1 : 0);
+    const full = norm(c.name);
+    const toks = full.split(' ').filter(t => t.length > 2 && !STOP.has(t));
+    // coincidencia exacta, por inicio de palabra (andi → andina) o con 1 letra de error (andian → andina)
+    const hit = (t: string) => qw.some(w => w === t || (w.length >= 4 && t.startsWith(w)) || (w.length >= 5 && t.length >= 5 && lev(w, t) <= 1));
+    let score = toks.filter(hit).length / Math.max(1, toks.length) + (c.ruc && q.includes(c.ruc) ? 1 : 0);
+    if (full.length > 3 && q.includes(full)) score += 1;
     if (score > best) { best = score; client = c; }
   }
   if (best < 0.34) client = undefined;
+  // seguimiento: «¿y cuánto me debe?» usa el último cliente mencionado
+  const followUp = /^(y|e|tambien|ademas|ahora)\b/.test(q) || has(q, 'el mismo', 'ese cliente', 'este cliente', 'le ', 'me debe');
+  if (!client && ctx.clientId && followUp && !/deben|todos/.test(q) && !has(q, 'quien', 'quienes', 'clientes')) client = d.clients.find(c => c.id === ctx.clientId);
+  if (client) ctx.clientId = client.id;
   const fU = (r: any) => !unit || r.unitId === unit.id;
   const fC = (r: any) => !client || r.clientId === client.id;
   const cn = (id: string) => d.clients.find(c => c.id === id)?.name || '—';
@@ -99,9 +118,44 @@ export async function ask(question: string, now = today()): Promise<Answer> {
   };
 
   // ---- DEUDAS ----
-  if (has(q, 'debe', 'deud', 'por cobrar', 'saldo', 'pendiente', 'vencid', 'moros', 'cobrar')) {
+  if (has(q, 'debe', 'deud', 'por cobrar', 'saldo', 'pendiente', 'vencid', 'moros', 'cobrar', 'adeud', 'falta pagar', 'no ha pagado', 'no me pag', 'desde cuando', 'mas antigua')) {
     const no = finance(); if (no) return no;
     let rs = d.receivables.filter(r => fU(r) && fC(r)).map(r => ({ r, i: info(r, d.payments, now) })).filter(x => x.i.balance > 0);
+    const tripOf = (r: any) => r.sourceType === 'viaje' && r.sourceId ? d.trips.find(t => t.id === r.sourceId) : undefined;
+    // material mencionado (ej. «viajes de desmonte»)
+    const mats = [...new Set(d.trips.map(t => norm(t.material || '')).filter(Boolean))];
+    const mat = mats.find(m => m.split(' ').some(w => w.length >= 4 && q.includes(w)));
+    if (mat) rs = rs.filter(x => norm(tripOf(x.r)?.material || '') === mat);
+    // ¿quién debe más? → ranking por cliente
+    if (has(q, 'quien', 'quienes', 'ranking', 'mas me debe', 'debe mas', 'mayor')) {
+      const by = new Map<string, { v: number; n: number; trips: number; over: number }>();
+      rs.forEach(x => { const a = by.get(x.r.clientId) || { v: 0, n: 0, trips: 0, over: 0 }; a.v += x.i.balance; a.n++; if (x.r.sourceType === 'viaje') a.trips += tripOf(x.r)?.trips || 1; if (x.i.status === 'vencida') a.over += x.i.balance; by.set(x.r.clientId, a); });
+      const rank = [...by].sort((a, b) => b[1].v - a[1].v);
+      if (!rank.length) return { text: 'Nadie te debe: todo está cobrado. 👍' };
+      const tot = round2(rank.reduce((s, [, a]) => s + a.v, 0));
+      return { text: `${rank.length} cliente(s) te deben ${M(tot)}${mat ? ` en viajes de ${mat}` : ''}. El que más debe es ${cn(rank[0][0])} con ${M(rank[0][1].v)}${rank[0][1].trips ? ` (${rank[0][1].trips} viaje(s))` : ''}.`,
+        ...list(rank.map(([c, a]) => ({ title: cn(c), sub: `${a.trips ? a.trips + ' viaje(s) · ' : ''}${a.n} deuda(s)${a.over ? ' · vencido ' + M(a.over) : ''}`, right: M(a.v), href: 'cobranzas/cliente/' + c }))) };
+    }
+    // ¿cuántos viajes me debe X?
+    if (has(q, 'viaj', 'carrera', 'flete')) {
+      const ts = rs.filter(x => x.r.sourceType === 'viaje');
+      const n = ts.reduce((s, x) => s + (tripOf(x.r)?.trips || 1), 0);
+      const tot = round2(ts.reduce((s, x) => s + x.i.balance, 0));
+      if (!n) return { text: `${client ? client.name + ' no te debe' : 'Nadie te debe'} viajes${mat ? ' de ' + mat : ''}. 👍` };
+      const byMat = new Map<string, number>(); ts.forEach(x => { const m = tripOf(x.r)?.material || 'sin material'; byMat.set(m, (byMat.get(m) || 0) + (tripOf(x.r)?.trips || 1)); });
+      const days = new Map<string, number>(); ts.forEach(x => { const dd = tripOf(x.r)?.date || x.r.issueDate; days.set(dd, (days.get(dd) || 0) + (tripOf(x.r)?.trips || 1)); });
+      const oldest = [...days.keys()].sort()[0];
+      const detail = byMat.size > 1 || !mat ? ' (' + [...byMat].map(([m, k]) => `${k} de ${m.toLowerCase()}`).join(', ') + ')' : '';
+      return { text: `${client ? client.name : 'Tus clientes'} te ${client ? 'debe' : 'deben'} ${n} viaje(s)${mat ? ' de ' + mat : ''}${detail}, por ${M(tot)}. Son de ${days.size} día(s), desde el ${fdate(oldest)}.${client ? ' Toca abajo para abonar a su cuenta.' : ''}`,
+        ...list([...(client ? [{ title: 'Abrir cuenta de ' + client.name, sub: 'Ver detalle por fecha y abonar', right: M(tot), href: 'cobranzas/cliente/' + client.id }] : []),
+          ...ts.sort((a, b) => (tripOf(a.r)?.date || '').localeCompare(tripOf(b.r)?.date || '')).map(x => { const t = tripOf(x.r); return { title: `${client ? '' : cn(x.r.clientId) + ' · '}${tripTitle(t).toUpperCase()}`, sub: `${t ? fdt(t.date, t.time) : fdate(x.r.issueDate)}${t?.origin ? ' · ' + t.origin + ' → ' + (t.destination || '') : ''} · ${STATUS_LABEL[x.i.status]}`, right: M(x.i.balance), href: 'cobranzas/' + x.r.id }; })], 10) };
+    }
+    // ¿desde cuándo me debe?
+    if (has(q, 'desde cuando', 'mas antigua', 'hace cuanto', 'cuanto tiempo')) {
+      const o = [...rs].sort((a, b) => a.r.issueDate.localeCompare(b.r.issueDate))[0];
+      if (!o) return { text: `${client ? client.name + ' no' : 'Nadie'} te debe nada. 👍` };
+      return { text: `La deuda más antigua${client ? ' de ' + client.name : ''} es del ${fdate(o.r.issueDate)} (vence ${fdate(o.r.dueDate)}): ${M(o.i.balance)}${client ? '' : ' de ' + cn(o.r.clientId)}.`, items: [{ title: cn(o.r.clientId), sub: o.r.description, right: M(o.i.balance), href: 'cobranzas/' + o.r.id }] };
+    }
     const onlyOver = has(q, 'vencid', 'atrasad', 'moros');
     if (onlyOver) rs = rs.filter(x => x.i.status === 'vencida');
     if (has(q, 'por vencer', 'proxim')) rs = rs.filter(x => x.i.status === 'por_vencer');
@@ -113,7 +167,8 @@ export async function ask(question: string, now = today()): Promise<Answer> {
     const top = [...byClient].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([c, v]) => `${cn(c)} (${M(v)})`).join(', ');
     return {
       text: `${onlyOver ? 'Deudas vencidas' : 'Te deben'}${scope ? ' ' + scope : ''}: ${M(tot)} en ${rs.length} cuenta(s)${client ? '' : `. Mayores saldos: ${top}`}.`,
-      ...list(rs.map(x => ({ title: cn(x.r.clientId), sub: `${x.r.description} · vence ${fdate(x.r.dueDate)} · ${STATUS_LABEL[x.i.status]}`, right: M(x.i.balance), href: 'cobranzas/' + x.r.id }))),
+      ...list([...(client ? [{ title: 'Abrir cuenta de ' + client.name, sub: 'Detalle por fecha y viaje · abonar', right: M(tot), href: 'cobranzas/cliente/' + client.id }] : []),
+        ...rs.map(x => ({ title: client ? tripTitle(tripOf(x.r)).toUpperCase() : cn(x.r.clientId), sub: `${x.r.description} · vence ${fdate(x.r.dueDate)} · ${STATUS_LABEL[x.i.status]}`, right: M(x.i.balance), href: 'cobranzas/' + x.r.id }))]),
     };
   }
 
