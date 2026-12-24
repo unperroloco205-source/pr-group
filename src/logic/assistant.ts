@@ -226,6 +226,7 @@ export async function ask(question: string, now = today()): Promise<Answer> {
 
   // ---- COTIZACIONES ----
   if (has(q, 'cotiz', 'presupuest')) {
+    if (!can('cotizaciones')) return { text: 'Tu usuario no tiene permiso para ver cotizaciones.' };
     const p = parsePeriod(q, now, 'todo');
     const qs = d.quotes.filter(x => inR(x.date, p) && (!client || x.clientId === client.id || norm(x.clientName).includes(norm(client.name)))).sort((a, b) => b.seq - a.seq);
     const st = (k: string) => qs.filter(x => quoteStatus(x, now) === k).length;
@@ -235,6 +236,7 @@ export async function ask(question: string, now = today()): Promise<Answer> {
 
   // ---- ALQUILERES ----
   if (has(q, 'alquil', 'renta')) {
+    if (!can('alquileres')) return { text: 'Tu usuario no tiene permiso para ver alquileres.' };
     const p = parsePeriod(q, now, has(q, 'activo', 'en curso') ? 'todo' : 'mes');
     let rs = d.rentals.filter(r => fU(r) && fC(r));
     if (has(q, 'activo', 'en curso', 'ahora')) rs = rs.filter(r => r.status === 'activo'); else rs = rs.filter(r => inR(r.startDate, p) || inR(r.endDate, p) || (r.status === 'activo' && r.startDate <= p.to));

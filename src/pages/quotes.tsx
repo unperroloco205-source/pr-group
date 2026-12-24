@@ -71,7 +71,7 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
     }}>
       <h3>Cliente</h3>
       <div className="grid">
-        <F label="Cliente registrado" wide><div className="row nowrap"><select className="grow" value={f.clientId} onChange={e => pickClient(e.target.value)} name="clientId"><option value="">— Cliente nuevo / ocasional (escribe abajo) —</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><button type="button" className="btn small" onClick={() => setAdding(true)}>+ Nuevo</button></div></F>
+        <F label="Cliente registrado" wide forId="f-clientId"><div className="row nowrap"><select className="grow" id="f-clientId" value={f.clientId} onChange={e => pickClient(e.target.value)} name="clientId"><option value="">— Cliente nuevo / ocasional (escribe abajo) —</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><button type="button" className="btn small" onClick={() => setAdding(true)}>+ Nuevo</button></div></F>
         {adding && <QuickClient onClose={() => setAdding(false)} onSaved={async id => { setAdding(false); const c = await db.clients.get(id); if (c) setF({ ...f, clientId: id, clientName: c.name, clientRuc: c.ruc || '', clientWhatsapp: c.whatsapp || '' }); }} />}
         <F label="Nombre o razón social *"><input {...txt('clientName')} required /></F>
         <F label="RUC"><input {...txt('clientRuc')} inputMode="numeric" /></F>

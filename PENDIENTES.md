@@ -1,6 +1,6 @@
 # Funciones pendientes y límites conocidos (versión 1.2)
 
-1. **Sincronización en la nube entre celulares**: los registros ya tienen id único, versión y marca de "pendiente", pero no hay servidor todavía. Por ahora se combinan datos entre equipos con copias ("Combinar").
+1. **Sincronización en la nube**: si dos equipos cambian el mismo registro sin haberse visto, queda el cambio más reciente en todos y el otro se anota en Historial (del horómetro queda la lectura mayor). No se mezclan campo por campo.
 2. **Verificación de RUC en SUNAT**: solo se valida el dígito verificador sin Internet; la consulta en línea a SUNAT no está conectada.
 3. **Notificaciones con la app cerrada**: en Android con la app instalada se intenta revisión en segundo plano, pero el sistema decide cuándo. En iPhone no está garantizado. Alternativa segura incluida: exportar las alarmas al calendario del celular (.ics).
 4. **Permisos**: se aplican dentro de la app en cada equipo. Los datos guardados en el celular no están cifrados; el PIN protege el acceso a la app.

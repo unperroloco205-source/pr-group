@@ -50,3 +50,9 @@ Detalles comprobados:
 - Operador limitado a HOWO 02: no ve cobranzas, reportes, precios ni otras unidades.
 
 Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se verificó la dirección exacta que abre.
+
+## Sincronización, copias y permisos
+
+- `tests/unit/`: contado ↔ crédito, papelera con deuda, copias vacías, alteradas o con archivos dañados, y avisos del chofer.
+- `tests/regresion.mjs`: varios equipos contra el emulador de Firebase. Comprueba que todos los equipos, la nube y un equipo nuevo terminan con los mismos datos aunque dos editen lo mismo, uno esté sin señal o se restaure una copia vieja.
+- Falta probar en un iPhone real.

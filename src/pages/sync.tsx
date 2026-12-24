@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { connect, joined, finishJoin, cancelJoin, type LocalOnly, disconnect, getConfig, parseConfig, saveConfig, syncEnabled, syncNow, syncState, type SyncState } from '../logic/sync';
+import { connect, joined, finishJoin, cancelJoin, type LocalOnly, disconnect, resyncAll, getConfig, parseConfig, saveConfig, syncEnabled, syncNow, syncState, type SyncState } from '../logic/sync';
 import { fdatetime } from '../logic/format';
-import { toast } from '../ui/kit';
+import { ask, toast } from '../ui/kit';
 import { db } from '../db';
 import { session } from '../data';
-import { exportBackup } from '../logic/backup';
+import { exportBackup, markBackup } from '../logic/backup';
 import { download } from '../logic/whatsapp';
 import { today } from '../logic/format';
 
@@ -59,7 +59,7 @@ export function SyncPanel({ firstTime, onDone }: { firstTime?: boolean; onDone?:
   const doFinish = async (mode: 'unir' | 'nube') => {
     setBusy(true);
     try {
-      if (mode === 'nube') download(await exportBackup(), `copia-este-equipo-antes-de-la-nube-${today()}.json`);
+      if (mode === 'nube') { download((await exportBackup()).blob, `copia-este-equipo-antes-de-la-nube-${today()}.json`); await markBackup(); }
       await finishJoin(mode); setChoice(null); await done(false);
     } catch (e: any) { toast(e.message, 'bad'); }
     finally { setBusy(false); }
@@ -89,10 +89,15 @@ export function SyncPanel({ firstTime, onDone }: { firstTime?: boolean; onDone?:
     <p><span className={'sync-dot ' + s.status} /> <b data-testid="sync-status">{LABEL[s.status]}</b></p>
     <p className="muted small">Cuenta de la empresa: <b>{s.email}</b>{s.lastAt ? <> · Última vez: {fdatetime(s.lastAt)}</> : null}</p>
     {s.error && <p className="bad small">{s.error}</p>}
+    {s.warn && <p className="small" data-testid="sync-warn">{s.warn}</p>}
     <div className="actions">
       <button className="btn primary" disabled={s.status === 'syncing'} onClick={async () => { await syncNow(); const st = syncState.get(); toast(st.status === 'idle' ? `Sincronizado ✓ (subió ${st.up || 0}, bajó ${st.down || 0})` : (st.error || LABEL[st.status]), st.status === 'idle' ? 'ok' : 'warn'); }} data-testid="sync-now">Sincronizar ahora</button>
       <button className="btn" onClick={async () => { await disconnect(); toast('Equipo desconectado de la nube. Tus datos siguen en este equipo.'); }}>Desconectar</button>
     </div>
+    <button className="link small" disabled={s.status === 'syncing'} data-testid="sync-redownload" onClick={async () => {
+      if (!await ask('Se comparará todo lo de este equipo con la nube y en cada registro quedará el cambio más reciente. No se borra nada. Puede tardar unos minutos.', 'Volver a bajar todo')) return;
+      await resyncAll(); const st = syncState.get(); toast(st.status === 'idle' ? `Listo ✓ (bajó ${st.down || 0}, subió ${st.up || 0})` : (st.error || LABEL[st.status]), st.status === 'idle' ? 'ok' : 'warn');
+    }}>¿Este equipo muestra datos distintos? Volver a bajar todo de la nube</button>
   </div>;
 
   return <div className="sync-panel">

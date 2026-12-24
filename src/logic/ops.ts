@@ -1,5 +1,5 @@
-import { db, type Trip, type Rental, type Quote, type Unit, type MaintPlan, type Doc, type Fuel, type Receivable } from '../db';
-import { save, remove, alive, getSetting, setSetting } from '../data';
+import { db, type Trip, type Rental, type Quote, type Unit, type MaintPlan, type Doc, type Fuel, type Receivable, type Payment, type DataTable } from '../db';
+import { save, remove, restore, alive, can, getSetting, setSetting, uid } from '../data';
 import { addDays, diffDays, round2, today, fdate } from './format';
 
 /** Título de un viaje para cobranzas: «VIAJE DE DESMONTE». */
@@ -19,34 +19,49 @@ export async function saveTrips(rec: any): Promise<any[]> {
   return out;
 }
 
-/** Guarda viaje o alquiler y mantiene su cuenta por cobrar vinculada. */
-export async function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Trip & Rental>): Promise<any> {
-  const table = kind === 'viaje' ? 'trips' : 'rentals';
-  const saved: any = await save(table, rec as any);
-  const client = await db.clients.get(saved.clientId);
-  const issue = kind === 'viaje' ? saved.date : (saved.endDate || saved.startDate);
-  const credit = client?.creditDays ?? 0;
-  const due = saved.dueDate || addDays(issue, saved.payMode === 'contado' ? 0 : credit);
-  const desc = kind === 'viaje'
-    ? [tripTitle(saved), fdate(saved.date) + (saved.time ? ' ' + saved.time : ''), saved.origin || saved.destination ? `${saved.origin || '?'} → ${saved.destination || '?'}` : ''].filter(Boolean).join(' · ')
-    : `Alquiler ${fdate(saved.startDate)}${saved.endDate ? ' al ' + fdate(saved.endDate) : ''} (${saved.quantity} ${saved.mode})`;
-  let r: Receivable | undefined = saved.receivableId ? await db.receivables.get(saved.receivableId) : undefined;
+/** Abono que la app creó sola al marcar «Pagado al contado» (los que registra una persona nunca llevan este método). */
+export const isAutoPayment = (p: Payment) => p.method === 'Contado' && (!p.notes || p.notes === 'Pago al contado');
+const OP_TABLES = () => [db.trips, db.rentals, db.receivables, db.payments, db.clients, db.hourlogs, db.units, db.audit];
+const tableOf = (kind: 'viaje' | 'alquiler') => kind === 'viaje' ? 'trips' as const : 'rentals' as const;
+
+/** Guarda viaje o alquiler y mantiene su cuenta por cobrar vinculada. Todo o nada: si algo falla, no queda a medias. */
+export function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Trip & Rental>): Promise<any> {
+  // async: sin ella Dexie no reconoce las esperas de writeOperation y cierra la transacción antes de tiempo
+  return db.transaction('rw', OP_TABLES(), async () => writeOperation(kind, rec));
+}
+
+async function writeOperation(kind: 'viaje' | 'alquiler', rec: Partial<Trip & Rental>): Promise<any> {
+  const table = tableOf(kind);
+  const prev: any = rec.id ? await db.table(table).get(rec.id) : undefined;
+  if (prev?.deletedAt) throw new Error('Este registro está en la papelera. Recupéralo antes de editarlo.');
+  let r: Receivable | undefined = rec.receivableId || prev?.receivableId ? await db.receivables.get(rec.receivableId || prev.receivableId) : undefined;
   // alquiler activo sin total aún: no genera deuda todavía
-  if (kind === 'alquiler' && saved.status === 'activo' && !r) return saved;
-  if (saved.total > 0 || r) {
-    const nr: Receivable = await save('receivables', {
-      ...(r || {}), id: r?.id, clientId: saved.clientId, unitId: saved.unitId, sourceType: kind, sourceId: saved.id,
+  const debt = !!r || (Number(rec.total ?? prev?.total) > 0 && !(kind === 'alquiler' && (rec.status ?? prev?.status) === 'activo'));
+  const saved: any = await save(table, (debt ? { ...rec, receivableId: r?.id || uid() } : rec) as any);
+  if (debt) {
+    const client = await db.clients.get(saved.clientId);
+    const issue = kind === 'viaje' ? saved.date : (saved.endDate || saved.startDate);
+    const credit = client?.creditDays ?? 0;
+    const due = saved.dueDate || addDays(issue, saved.payMode === 'contado' ? 0 : credit);
+    const desc = kind === 'viaje'
+      ? [tripTitle(saved), fdate(saved.date) + (saved.time ? ' ' + saved.time : ''), saved.origin || saved.destination ? `${saved.origin || '?'} → ${saved.destination || '?'}` : ''].filter(Boolean).join(' · ')
+      : `Alquiler ${fdate(saved.startDate)}${saved.endDate ? ' al ' + fdate(saved.endDate) : ''} (${saved.quantity} ${saved.mode})`;
+    r = await save('receivables', {
+      ...(r || {}), id: saved.receivableId, clientId: saved.clientId, unitId: saved.unitId, sourceType: kind, sourceId: saved.id,
       description: desc, issueDate: issue, dueDate: r?.rescheduled?.length ? r.dueDate : due, amount: saved.total,
-      deletedAt: null,
-    } as any);
-    r = nr;
-    if (!saved.receivableId) await db.table(table).update(saved.id, { receivableId: nr.id, sync: 'pendiente', updatedAt: Date.now() });
-    saved.receivableId = nr.id;
+    } as any, undefined, { revive: true }) as Receivable;
+    const pays = alive(await db.payments.where('receivableId').equals(r.id).toArray());
+    const autos = pays.filter(isAutoPayment);
     if (saved.payMode === 'contado') {
-      const pays = alive(await db.payments.where('receivableId').equals(nr.id).toArray());
-      const paid = pays.reduce((a, p) => a + p.amount, 0);
-      if (round2(saved.total - paid) > 0)
-        await save('payments', { receivableId: nr.id, clientId: saved.clientId, unitId: saved.unitId, date: issue, time: saved.time || saved.endTime || saved.startTime, amount: round2(saved.total - paid), method: 'Contado', notes: 'Pago al contado' } as any);
+      const sum = (a: Payment[]) => round2(a.reduce((s, p) => s + p.amount, 0));
+      const need = Math.max(0, round2(saved.total - sum(pays.filter(p => !isAutoPayment(p)))));
+      if (sum(autos) > need) { for (const p of autos) await remove('payments', p.id, 'Pago al contado: cambió el importe'); autos.length = 0; }
+      const left = round2(need - sum(autos));
+      if (left > 0)
+        await save('payments', { receivableId: r.id, clientId: saved.clientId, unitId: saved.unitId, date: issue, time: saved.time || saved.endTime || saved.startTime, amount: left, method: 'Contado', notes: 'Pago al contado' } as any);
+    } else if (prev?.payMode === 'contado') {
+      // pasó de contado a crédito: el pago automático ya no vale; los abonos que registró una persona no se tocan
+      for (const p of autos) await remove('payments', p.id, 'Pasó de contado a crédito');
     }
   }
   if (kind === 'alquiler' && saved.hmEnd) await logHourmeter(saved.unitId, saved.endDate || saved.startDate, saved.hmEnd, 'alquiler');
@@ -54,17 +69,61 @@ export async function saveOperation(kind: 'viaje' | 'alquiler', rec: Partial<Tri
   return saved;
 }
 
-export async function deleteOperation(kind: 'viaje' | 'alquiler', id: string): Promise<string | null> {
-  const table = kind === 'viaje' ? 'trips' : 'rentals';
-  const rec: any = await db.table(table).get(id);
-  if (!rec) return null;
-  if (rec.receivableId) {
-    const pays = alive(await db.payments.where('receivableId').equals(rec.receivableId).toArray()).filter(p => p.method !== 'Contado');
-    if (pays.length) return 'Tiene abonos registrados. Elimine primero los abonos en Cuentas por cobrar.';
-    for (const p of alive(await db.payments.where('receivableId').equals(rec.receivableId).toArray())) await remove('payments', p.id);
-    await remove('receivables', rec.receivableId);
+/** Manda a la papelera el viaje o alquiler con su deuda y su pago automático. Devuelve el motivo si no se puede. */
+export function deleteOperation(kind: 'viaje' | 'alquiler', id: string): Promise<string | null> {
+  return db.transaction('rw', OP_TABLES(), async () => {
+    const table = tableOf(kind);
+    const rec: any = await db.table(table).get(id);
+    if (!rec || rec.deletedAt) return null;
+    const r = rec.receivableId ? await db.receivables.get(rec.receivableId) : undefined;
+    if (r && !r.deletedAt) {
+      if (!can('cobranzas')) return `Este ${kind} tiene una deuda por cobrar. Pide al administrador que lo elimine.`;
+      const pays = alive(await db.payments.where('receivableId').equals(r.id).toArray());
+      if (pays.some(p => !isAutoPayment(p))) return 'Tiene abonos registrados. Elimine primero los abonos en Cuentas por cobrar.';
+      for (const p of pays) await remove('payments', p.id, undefined, { deletedWith: id });
+      await remove('receivables', r.id, undefined, { deletedWith: id });
+    }
+    await remove(table, id);
+    return null;
+  });
+}
+
+/** Recupera de la papelera un viaje o alquiler junto con lo que se eliminó con él: su deuda y su pago automático. */
+export function restoreOperation(kind: 'viaje' | 'alquiler', id: string): Promise<void> {
+  return db.transaction('rw', OP_TABLES(), async () => {
+    const table = tableOf(kind);
+    const rec: any = await db.table(table).get(id);
+    if (!rec) return;
+    if (rec.deletedAt) await restore(table, id);
+    const r = rec.receivableId ? await db.receivables.get(rec.receivableId) : undefined;
+    if (!r?.deletedAt) return;
+    // lo eliminado con versiones anteriores no lleva la marca deletedWith: se reconoce porque se borró en el mismo momento que la deuda
+    const together = (p: Payment) => p.deletedWith ? p.deletedWith === id : Math.abs(p.deletedAt! - r.deletedAt!) < 5000;
+    await restore('receivables', r.id);
+    for (const p of await db.payments.where('receivableId').equals(r.id).toArray())
+      if (p.deletedAt && isAutoPayment(p) && together(p)) await restore('payments', p.id);
+  });
+}
+
+/** Recupera cualquier registro de la papelera sin dejar deudas o abonos sueltos. Devuelve el motivo si no se puede. */
+export async function restoreRecord(table: DataTable, id: string): Promise<string | null> {
+  if (table === 'trips' || table === 'rentals') { await restoreOperation(table === 'trips' ? 'viaje' : 'alquiler', id); return null; }
+  if (table === 'receivables') {
+    const r = await db.receivables.get(id);
+    if (r?.sourceId && r.sourceType !== 'otro') {
+      const src: any = await db.table(tableOf(r.sourceType)).get(r.sourceId);
+      if (src?.receivableId === id) { await restoreOperation(r.sourceType, src.id); return null; }
+    }
   }
-  await remove(table, id);
+  if (table === 'payments') {
+    const p = await db.payments.get(id);
+    const r = p && await db.receivables.get(p.receivableId);
+    if (!p || !r) return 'La deuda de este abono ya no existe.';
+    if (r.deletedAt) return 'Recupera primero el viaje, alquiler o deuda de este abono.';
+    const paid = alive(await db.payments.where('receivableId').equals(r.id).toArray()).reduce((a, x) => a + x.amount, 0);
+    if (round2(paid + p.amount) > r.amount) return 'Este abono ya no entra en el saldo de la deuda. Revisa los abonos registrados.';
+  }
+  await restore(table, id);
   return null;
 }
 

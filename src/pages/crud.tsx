@@ -33,7 +33,7 @@ function Field({ d, form }: { d: Fd; form: ReturnType<typeof useForm<any>> }) {
     case 'time': input = <input type="time" {...txt(d.k)} required={d.req} />; break;
     case 'textarea': input = <textarea rows={3} {...txt(d.k)} placeholder={d.ph} />; break;
     case 'select': input = <select {...txt(d.k)} required={d.req}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>; break;
-    case 'seg': input = <div className="seg" role="radiogroup" id={'f-' + d.k}>{opts.map(([v, l]) => <button type="button" role="radio" aria-checked={f[d.k] === v} key={v} className={f[d.k] === v ? 'on' : ''} onClick={() => set(d.k, v)} data-v={v}>{l}</button>)}</div>; break;
+    case 'seg': input = <div className="seg" role="radiogroup" aria-label={d.l} id={'f-' + d.k}>{opts.map(([v, l]) => <button type="button" role="radio" aria-checked={f[d.k] === v} key={v} className={f[d.k] === v ? 'on' : ''} onClick={() => set(d.k, v)} data-v={v}>{l}</button>)}</div>; break;
     case 'unit': case 'unitg': case 'unitopt': input = <UnitSelect value={f[d.k]} onChange={v => set(d.k, v)} allowGeneral={d.t === 'unitg'} required={d.t !== 'unitopt'} />; break;
     case 'client': input = <ClientSelect value={f[d.k]} onChange={v => set(d.k, v)} />; break;
     case 'chips': input = <div className="chip-in">
@@ -44,7 +44,8 @@ function Field({ d, form }: { d: Fd; form: ReturnType<typeof useForm<any>> }) {
     case 'files': return <div className="wide"><Attachments ids={f[d.k]} onChange={ids => set(d.k, ids)} label={d.l} /></div>;
     default: input = <input type={d.t === 'tel' ? 'tel' : d.t === 'email' ? 'email' : 'text'} {...txt(d.k)} required={d.req} readOnly={d.ro} placeholder={d.ph} inputMode={d.t === 'tel' ? 'tel' : undefined} />;
   }
-  return <F label={d.l + (d.req ? ' *' : '')} hint={hint} wide={d.wide || d.t === 'textarea' || d.t === 'seg'}>{input}</F>;
+  return <F label={d.l + (d.req ? ' *' : '')} hint={hint} wide={d.wide || d.t === 'textarea' || d.t === 'seg'}
+    group={d.t === 'seg'} forId={d.t === 'client' ? 'f-clientId' : d.t === 'stepper' || d.t === 'chips' ? 'f-' + d.k : undefined}>{input}</F>;
 }
 
 export function Fields({ schema, form }: { schema: Fd[]; form: ReturnType<typeof useForm<any>> }) {

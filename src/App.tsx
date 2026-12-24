@@ -6,12 +6,13 @@ import { hashPin, salt } from './logic/auth';
 import { Overlays, useRoute, go, useUnitFilter, useUnits, toast } from './ui/kit';
 import { activeAlerts, fireNotifications } from './logic/notify';
 import { Router } from './pages/router';
+import { Boundary } from './ui/boundary';
 import { today } from './logic/format';
 import { isDark, setTheme } from './ui/theme';
 import { COMPANY_FULL, Icon, Logo, LogoFull } from './ui/icons';
 import { QuickAdd } from './pages/home';
 import { SyncPanel, useSyncState } from './pages/sync';
-import { hasConfig } from './logic/sync';
+import { hasConfig, syncNow } from './logic/sync';
 
 function useSession() {
   const [u, setU] = useState(session.user);
@@ -129,11 +130,11 @@ function Header() {
     <div className="grow" />
     {(() => {
       const st = !online ? ['off', 'Sin Internet', 'Sin señal', 'Sin Internet: todo se guarda en el equipo y se sincroniza al volver la señal']
-        : !sync.email ? ['nosync', 'Sin sincronizar', 'Sin nube', 'Este equipo NO está conectado a la nube. Toca para conectarlo']
+        : !sync.email ? ['nosync', 'Sin sincronizar', 'Sin nube', 'Este equipo NO está conectado a la nube. ' + (can('copias') ? 'Toca para conectarlo' : 'Avisa al administrador')]
         : sync.status === 'syncing' ? ['on syncing', 'Sincronizando', 'Subiendo…', 'Sincronizando con la nube']
         : sync.status === 'error' ? ['nosync', 'Revisar nube', 'Revisar', sync.error || 'Error al sincronizar']
         : ['on', 'Sincronizado', 'Nube ✓', 'Datos guardados en la nube'];
-      return <button type="button" className={'net ' + st[0]} data-testid="net" title={st[3]} aria-label={st[3]} onClick={() => go('nube')}><i /><span className="long">{st[1]}</span><span className="short">{st[2]}</span></button>;
+      return <button type="button" className={'net ' + st[0]} data-testid="net" title={st[3]} aria-label={st[3]} onClick={() => { if (can('copias')) return go('nube'); toast(st[3], st[0].startsWith('on') ? 'ok' : 'warn'); syncNow(); }}><i /><span className="long">{st[1]}</span><span className="short">{st[2]}</span></button>;
     })()}
     <button className="bell" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} data-testid="theme" onClick={() => { setTheme(dark ? 'light' : 'dark'); setDark(!dark); }}>
       <Icon n={dark ? 'sun' : 'moon'} s={22} />
@@ -170,6 +171,8 @@ export default function App() {
     const ev = ['pointerdown', 'keydown']; ev.forEach(e => addEventListener(e, reset)); reset();
     return () => { clearTimeout(t); ev.forEach(e => removeEventListener(e, reset)); };
   }, [user?.id]);
+  // los avisos en segundo plano muestran solo lo que puede ver el último usuario que entró en este equipo
+  useEffect(() => { if (user) db.settings.put({ key: 'notifUser', value: user.id }); }, [user?.id]);
   // alarmas locales: revisa al abrir y cada 15 min mientras la app está abierta
   useEffect(() => {
     if (!user) return;
@@ -185,7 +188,7 @@ export default function App() {
   // nombre oficial de la empresa (antes solo «P&R GROUP»)
   useEffect(() => {
     if (!user || user.role !== 'admin') return;
-    getSetting<any>('company', null).then(c => { if (c && (!c.name || c.name.trim().toUpperCase() === 'P&R GROUP')) db.settings.put({ key: 'company', value: { ...c, name: COMPANY_FULL } }); });
+    getSetting<any>('company', null).then(c => { if (c && (!c.name || c.name.trim().toUpperCase() === 'P&R GROUP')) db.settings.put({ key: 'company', value: { ...c, name: COMPANY_FULL }, at: Date.now() }); });
   }, [user?.id]);
   // recordatorio de copia de seguridad
   useEffect(() => {
@@ -198,7 +201,7 @@ export default function App() {
   const sec = SECTION[route[0]] || route[0];
   return <div className="app">
     <Header />
-    <main key={route[0]}><Router route={route} /></main>
+    <main key={route[0]}><Boundary resetKey={route.join('/')}><Router route={route} /></Boundary></main>
     <nav className="bottom">
       {NAV.filter(n => !n.perm || can(n.perm as any)).map(n => n.k === '+'
         ? <button key="+" className="fab" aria-label="Registrar" data-testid="fab" onClick={() => setQuick(true)}><span><Icon n="plus" s={30} /></span></button>
