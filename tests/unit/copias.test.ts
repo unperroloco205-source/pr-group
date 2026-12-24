@@ -49,6 +49,19 @@ describe('restaurar', () => {
     expect(Object.keys(localStorage).filter(k => k.endsWith('_uid'))).toEqual([]);
     expect(localStorage.getItem('pr_sync_on')).toBe('1');
   });
+  it('en un equipo conectado conserva lo que aún no había subido', async () => {
+    const { blob } = await exportBackup();
+    for (const m of ['reemplazar', 'mandar'] as const) {
+      localStorage.setItem('pr_sync_on', '1');
+      const t = await saveOperation('viaje', trip());
+      await importBackup(blob, m);
+      expect(await db.trips.get(t.id)).toMatchObject({ total: 300, sync: 'pendiente' });
+      expect(await db.receivables.get(t.receivableId)).toBeTruthy();
+    }
+    localStorage.removeItem('pr_sync_on');
+    await importBackup(blob, 'reemplazar');
+    expect(await db.trips.count()).toBe(0);
+  });
   it('«la copia manda» deja cada registro como el cambio más reciente', async () => {
     const t = await saveOperation('viaje', trip());
     const { blob } = await exportBackup();

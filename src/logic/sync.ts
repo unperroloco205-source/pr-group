@@ -10,14 +10,14 @@
  *   entrar a esa misma cuenta.
  */
 import { db, DATA_TABLES, type DataTable } from '../db';
-import { diff } from '../data';
+import { deviceId, diff } from '../data';
 import { onLocalChange } from './syncbus';
 
 type Status = 'off' | 'idle' | 'syncing' | 'offline' | 'error';
 export interface SyncState { status: Status; email?: string; lastAt?: number; error?: string; up?: number; down?: number; /** aviso que no impide trabajar (p. ej. un archivo dañado) */ warn?: string }
 
 const LS = {
-  cfg: 'pr_fb_config', emu: 'pr_fb_emu', on: 'pr_sync_on', lastAt: 'pr_sync_last',
+  cfg: 'pr_fb_config', emu: 'pr_fb_emu', on: 'pr_sync_on', lastAt: 'pr_sync_last', rules: 'pr_sync_rules',
   full: (u: string) => 'pr_sync_full_' + u, pull: (u: string) => 'pr_sync_pull_' + u,
   audit: (u: string) => 'pr_sync_audit_' + u, set: (u: string) => 'pr_sync_set_' + u,
 };
@@ -211,7 +211,7 @@ export async function disconnect() {
 // ---------- utilidades ----------
 const toDataURL = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(b); });
 const PART = 700_000; // trozos < 1 MB por documento de Firestore
-const canon = (r: any) => { const { sync: _s, blob: _b, base: _v, ...x } = r; return JSON.stringify(Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => [k, x[k]])); };
+const canon = (r: any) => { const { sync: _s, blob: _b, base: _v, baseHour: _h, ...x } = r; return JSON.stringify(Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => [k, x[k]])); };
 /**
  * Compara dos versiones del mismo registro: > 0 si gana `a`, < 0 si gana `b`, 0 si son iguales.
  * Gana el cambio más reciente; si empatan, la versión más alta; si aún empatan, una regla fija, para que
@@ -223,10 +223,17 @@ export function compare(a: any, b: any): number {
   const x = canon(a), y = canon(b);
   return x === y ? 0 : x > y ? 1 : -1;
 }
-/** Une dos cambios hechos por separado. El horómetro de una unidad solo sube: se conserva la lectura mayor. */
-function merge(t: string, win: any, lose: any) {
-  if (t !== 'units' || !((lose.hourmeter || 0) > (win.hourmeter || 0))) return win;
-  return { ...win, hourmeter: lose.hourmeter, updatedAt: (win.updatedAt || 0) + 1, version: Math.max(win.version || 0, lose.version || 0) + 1 };
+/**
+ * Une dos cambios hechos por separado. Queda el más reciente, pero el horómetro de una unidad se decide aparte:
+ * vale el de quien lo cambió y, si lo cambiaron los dos, la lectura mayor.
+ */
+function merge(t: string, mine: any, cloud: any) {
+  const win = compare(mine, cloud) > 0 ? mine : cloud;
+  if (t !== 'units') return win;
+  const a = mine.hourmeter || 0, b = cloud.hourmeter || 0, base = mine.baseHour;
+  const hourmeter = base === a ? b : base === b ? a : Math.max(a, b);
+  if (hourmeter === (win.hourmeter || 0)) return win;
+  return { ...win, hourmeter, deviceId: deviceId(), updatedAt: (win.updatedAt || 0) + 1, version: Math.max(mine.version || 0, cloud.version || 0) + 1 };
 }
 const readJSON = (k: string) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
 const SYNC_SETTINGS = ['company'];
@@ -249,7 +256,12 @@ export function syncNow(): Promise<void> {
 /** Detiene la sincronización mientras se hace algo delicado (restaurar una copia) y espera a que termine la que esté en curso. */
 export async function withSyncPaused<T>(fn: () => Promise<T>): Promise<T> {
   paused++;
-  try { await running?.catch(() => {}); return await fn(); }
+  try {
+    let timer: any;
+    const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('La nube no responde. Espera un momento o quita el Internet, e inténtalo de nuevo.')), 60_000); });
+    try { await Promise.race([running?.catch(() => {}), slow]); } finally { clearTimeout(timer); }
+    return await fn();
+  }
   finally { paused--; }
 }
 
@@ -312,6 +324,8 @@ async function runOnce() {
   const meta = F.doc(fs, 'empresas', u);
   set({ status: 'syncing', error: undefined, warn: undefined });
   try {
+    // primera vez con las reglas nuevas: se compara todo una vez, porque las versiones anteriores pudieron dejar equipos distintos
+    if (localStorage.getItem(LS.rules) !== '2') { for (const k of [LS.full(u), LS.pull(u), LS.audit(u)]) localStorage.removeItem(k); localStorage.setItem(LS.rules, '2'); }
     const full = !localStorage.getItem(LS.full(u));
     let up = 0, down = 0;
 
@@ -331,7 +345,7 @@ async function runOnce() {
           const c = snaps[i].exists() ? snaps[i].data() : null;
           const cloud = c && JSON.parse(c.j);
           const send = (row: any) => {
-            const { sync: _s, blob: _b, base: _v, ...rest } = row;
+            const { sync: _s, blob: _b, base: _v, baseHour: _h, ...rest } = row;
             const data: any = { u: row.updatedAt || 0, srv: F.serverTimestamp(), j: JSON.stringify(rest) };
             const n = parts ?? c?.parts; if (n) data.parts = n;
             tx.set(refs[i], data); writes++;
@@ -339,9 +353,9 @@ async function runOnce() {
           const cmp = cloud ? compare(r, cloud) : 1;
           if (cmp === 0) { res.mine.push({ t, r }); return; }
           // cambios hechos por separado en dos equipos: la nube ya tenía otra versión que este equipo no había visto
-          const apart = cloud && r.sync === 'pendiente' && (r.base ? cloud.updatedAt !== r.base : cmp < 0 || (cloud.version || 0) >= (r.version || 0));
+          const apart = cloud && r.sync === 'pendiente' && !(cloud.deviceId && cloud.deviceId === r.deviceId) && (r.base ? cloud.updatedAt !== r.base : cmp < 0 || (cloud.version || 0) >= (r.version || 0));
           const win = cmp > 0 ? r : cloud;
-          const final = apart ? merge(t, win, win === r ? cloud : r) : win;
+          const final = apart ? merge(t, r, cloud) : win;
           if (apart) lost.push({ t, kept: final, lost: win === r ? cloud : r });
           if (final !== cloud) { send(final); up++; }
           if (final === r) res.mine.push({ t, r }); else res.theirs.push({ t, row: final, was: r, parts: c?.parts });
@@ -352,7 +366,10 @@ async function runOnce() {
       down += await applyRows(res.theirs);
       // marcar como sincronizado lo que no cambió mientras subía
       await db.transaction('rw', [...new Set<string>(res.mine.map(x => x.t)), 'audit'], async () => {
-        for (const { t, r } of res.mine) { const cur: any = await db.table(t).get(r.id); if (cur && cur.updatedAt === r.updatedAt && cur.version === r.version && cur.sync !== 'sincronizado') await db.table(t).put({ ...cur, sync: 'sincronizado' }); }
+        for (const { t, r } of res.mine) { const cur: any = await db.table(t).get(r.id); if (!cur || cur.sync === 'sincronizado') continue;
+          const same = cur.updatedAt === r.updatedAt && cur.version === r.version;
+          // si se volvió a editar mientras subía, lo recién subido es ahora su punto de partida
+          await db.table(t).put(same ? { ...cur, sync: 'sincronizado' } : { ...cur, base: r.updatedAt, baseHour: r.hourmeter }); }
         for (const x of lost) {
           const changes = diff(x.lost, x.kept);
           if (Object.keys(changes).some(k => k !== 'deviceId')) await db.audit.put({ id: `conf-${x.kept.id}-${x.lost.updatedAt || 0}-${x.lost.version || 0}`, at: Date.now(), table: x.t, recordId: x.kept.id, action: 'editar', changes, label: 'Se cambió en dos equipos: quedó lo más reciente' });
@@ -362,18 +379,20 @@ async function runOnce() {
 
     // ---------- SUBIR: primero los datos ----------
     // Orden inverso (abonos, deudas, viajes…): quien ve un viaje en la nube ya puede ver su deuda.
-    const pendingOf = async (t: DataTable): Promise<any[]> => full ? db.table(t).toArray() : db.table(t).where('sync').equals('pendiente').toArray();
-    let chunk: { t: DataTable; r: any }[] = []; let bytes = 0;
-    const flush = async () => { if (chunk.length) { const c = chunk; chunk = []; bytes = 0; await pushRows(c); } };
-    for (const t of [...DATA_TABLES].reverse()) {
-      if (t === 'attachments') continue;
-      for (const r of await pendingOf(t)) {
-        const size = JSON.stringify(r).length;
-        if (chunk.length >= CHUNK_DOCS || (chunk.length && bytes + size > CHUNK_BYTES)) await flush();
-        chunk.push({ t, r }); bytes += size;
+    const pushData = async (all: boolean) => {
+      let chunk: { t: DataTable; r: any }[] = []; let bytes = 0;
+      const flush = async () => { if (chunk.length) { const c = chunk; chunk = []; bytes = 0; await pushRows(c); } };
+      for (const t of [...DATA_TABLES].reverse()) {
+        if (t === 'attachments') continue;
+        for (const r of await (all ? db.table(t).toArray() : db.table(t).where('sync').equals('pendiente').toArray())) {
+          const size = JSON.stringify(r).length;
+          if (chunk.length >= CHUNK_DOCS || (chunk.length && bytes + size > CHUNK_BYTES)) await flush();
+          chunk.push({ t, r }); bytes += size;
+        }
       }
-    }
-    await flush();
+      await flush();
+    };
+    await pushData(full);
     if (full) { await db.attachments.toCollection().modify({ sync: 'pendiente' }); localStorage.setItem(LS.full(u), '1'); }
 
     // historial (solo se agrega)
@@ -473,9 +492,12 @@ async function runOnce() {
     }
 
     // ---------- SUBIR ARCHIVOS: al final y de uno en uno, para que no frenen a los datos ----------
-    let damaged = 0; let fileErr: any = null;
+    let damaged = 0; let fileErr: any = null; let meanwhile = false;
+    // entre trozo y trozo: si se guardó algo nuevo, sube ya; si se pidió una pausa, se deja para después
+    const breathe = async () => { if (again && !paused) { again = false; meanwhile = true; await pushData(false); } return paused > 0; };
     const files = await db.attachments.where('sync').equals('pendiente').primaryKeys();
     for (const id of files) {
+      if (await breathe()) break;
       const r: any = await db.attachments.get(id);
       if (!r) continue;
       try {
@@ -486,12 +508,15 @@ async function runOnce() {
           const s = await toDataURL(r.blob).catch(() => null);
           if (s === null) { damaged++; continue; }
           const n = Math.ceil(s.length / PART);
-          for (let i = 0; i < n; i++) await F.setDoc(F.doc(fs, 'empresas', u, 'attachment_parts', `${id}_${i}`), { d: s.slice(i * PART, (i + 1) * PART) });
+          let i = 0;
+          for (; i < n && !await breathe(); i++) await F.setDoc(F.doc(fs, 'empresas', u, 'attachment_parts', `${id}_${i}`), { d: s.slice(i * PART, (i + 1) * PART) });
+          if (i < n) break;
           parts = n;
         }
         await pushRows([{ t: 'attachments', r, parts }]);
       } catch (e) { if (!navigator.onLine) throw e; fileErr = e; }
     }
+    if (meanwhile) again = true; // falta bajar lo nuevo de los otros equipos
     if (fileErr) throw new Error('Tus registros ya están en la nube, pero falta subir algún archivo adjunto. Se reintentará solo. ' + msg(fileErr));
 
     const now = Date.now();

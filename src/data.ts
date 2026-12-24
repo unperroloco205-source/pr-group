@@ -62,7 +62,7 @@ export function diff(a: any, b: any) {
   const out: Record<string, [unknown, unknown]> = {};
   const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
   for (const k of keys) {
-    if (['updatedAt', 'updatedBy', 'version', 'sync', 'base', 'blob', 'pinHash', 'salt'].includes(k)) continue;
+    if (['updatedAt', 'updatedBy', 'version', 'sync', 'base', 'baseHour', 'blob', 'pinHash', 'salt'].includes(k)) continue;
     const x = a?.[k], y = b?.[k];
     if (JSON.stringify(x) !== JSON.stringify(y)) out[k] = [x, y];
   }
@@ -79,7 +79,7 @@ async function log(table: string, recordId: string, action: any, changes?: any, 
  */
 const stamp = (prev?: { updatedAt?: number }) => Math.max(Date.now(), (prev?.updatedAt || 0) + 1);
 /** Última versión compartida con la nube: permite saber si otro equipo cambió lo mismo por su lado. */
-const baseOf = (prev?: Base) => prev?.sync === 'sincronizado' ? prev.updatedAt : prev?.base;
+const baseOf = (prev?: any): Pick<Base, 'base' | 'baseHour'> => prev?.sync === 'sincronizado' ? { base: prev.updatedAt, baseHour: prev.hourmeter } : { base: prev?.base, baseHour: prev?.baseHour };
 
 export async function save<T extends Partial<Base>>(table: DataTable, rec: T, label?: string, opts: { /** recuperar si estaba en la papelera */ revive?: boolean } = {}): Promise<T & Base> {
   const t = (db as any)[table];
@@ -91,7 +91,7 @@ export async function save<T extends Partial<Base>>(table: DataTable, rec: T, la
     createdAt: prev?.createdAt || rec.createdAt || now,
     createdBy: prev?.createdBy || current?.id,
     updatedAt: stamp(prev), updatedBy: current?.id,
-    sync: 'pendiente', base: baseOf(prev), deviceId: deviceId(),
+    sync: 'pendiente', ...baseOf(prev), deviceId: deviceId(),
     version: (prev?.version || 0) + 1,
     deletedAt: opts.revive ? null : rec.deletedAt ?? prev?.deletedAt ?? null,
   };
@@ -107,7 +107,7 @@ export async function remove(table: DataTable, id: string, label?: string, extra
   const t = (db as any)[table];
   const prev = await t.get(id);
   if (!prev) return;
-  await t.put({ ...prev, ...extra, deletedAt: Date.now(), updatedAt: stamp(prev), updatedBy: current?.id, sync: 'pendiente', base: baseOf(prev), version: (prev.version || 0) + 1 });
+  await t.put({ ...prev, ...extra, deletedAt: Date.now(), updatedAt: stamp(prev), updatedBy: current?.id, sync: 'pendiente', ...baseOf(prev), deviceId: deviceId(), version: (prev.version || 0) + 1 });
   await log(table, id, 'eliminar', undefined, label || TABLE_LABEL[table]);
   scheduleSync();
 }
@@ -117,7 +117,7 @@ export async function restore(table: DataTable, id: string) {
   const prev = await t.get(id);
   if (!prev) return;
   const { deletedWith: _w, ...rest } = prev;
-  await t.put({ ...rest, deletedAt: null, updatedAt: stamp(prev), updatedBy: current?.id, sync: 'pendiente', base: baseOf(prev), version: (prev.version || 0) + 1 });
+  await t.put({ ...rest, deletedAt: null, updatedAt: stamp(prev), updatedBy: current?.id, sync: 'pendiente', ...baseOf(prev), deviceId: deviceId(), version: (prev.version || 0) + 1 });
   await log(table, id, 'restaurar');
   scheduleSync();
 }

@@ -1,6 +1,6 @@
 import { db, DATA_TABLES, type DataTable } from '../db';
 import { uid, session, setSetting } from '../data';
-import { forgetSyncProgress, withSyncPaused } from './sync';
+import { forgetSyncProgress, syncEnabled, withSyncPaused } from './sync';
 
 const blobToB64 = (b: Blob) => new Promise<string>((res, rej) => {
   const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(b);
@@ -83,13 +83,14 @@ export async function importBackup(file: Blob, mode: RestoreMode): Promise<Resto
   for (const { blob, ...r } of data.attachments) files.push(typeof blob === 'string' ? { ...r, blob: await b64ToBlob(blob) } : r);
   data.attachments = files;
   const replace = mode !== 'combinar', now = Date.now();
+  const online = syncEnabled();
   await withSyncPaused(async () => {
     await db.transaction('rw', tables.map(t => db.table(t)), async () => {
       for (const t of tables) {
         const old = new Map((await db.table(t).toArray()).map((r: any) => [t === 'settings' ? r.key : r.id, r]));
         if (replace) await db.table(t).clear();
         const rows: any[] = [];
-        for (const { base: _b, ...r } of data[t]) {
+        for (const { base: _b, baseHour: _h, ...r } of data[t]) {
           const cur: any = old.get(t === 'settings' ? r.key : r.id);
           if (t === 'settings') {
             if (r.key === 'lastBackup' || r.key === 'notifUser') continue; // son de cada equipo
@@ -97,11 +98,17 @@ export async function importBackup(file: Blob, mode: RestoreMode): Promise<Resto
             rows.push(mode === 'mandar' && r.key === 'company' ? { ...r, at: now } : r); continue;
           }
           if (t === 'audit') { if (replace || !cur) rows.push(r); else res.skipped++; continue; }
+          // conectado a la nube: lo que aún no había subido solo existe aquí, no se puede perder
+          if (mode === 'reemplazar' && online && cur?.sync === 'pendiente' && (cur.updatedAt || 0) > (r.updatedAt || 0)) { rows.push(cur); res.skipped++; continue; }
           if (!replace && cur && (r.updatedAt || 0) <= (cur.updatedAt || 0)) { res.skipped++; continue; }
           if (t === 'users' && cur) Object.assign(r, { role: cur.role, perms: cur.perms, unitIds: cur.unitIds, active: cur.active, pinHash: cur.pinHash, salt: cur.salt });
           if (t === 'attachments' && !r.blob && cur?.blob) r.blob = cur.blob;
           if (mode === 'mandar') Object.assign(r, { updatedAt: Math.max(now, (r.updatedAt || 0) + 1, (cur?.updatedAt || 0) + 1), version: Math.max(r.version || 0, cur?.version || 0) + 1 });
           rows.push(mode === 'reemplazar' ? r : { ...r, sync: 'pendiente' });
+        }
+        if (replace && online && t !== 'settings') {
+          const inCopy = new Set(data[t].map(r => r.id));
+          for (const [id, r] of old) if (!inCopy.has(id) && (t === 'audit' || r.sync === 'pendiente')) rows.push(r);
         }
         if (replace && t === 'settings') for (const k of ['lastBackup', 'notifUser']) if (old.has(k)) rows.push(old.get(k));
         if (!rows.length) continue;

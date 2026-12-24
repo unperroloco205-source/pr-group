@@ -14,6 +14,8 @@ export interface Base {
   version?: number;
   /** solo en este equipo: fecha de la versión que ya estaba en la nube cuando se empezó a editar aquí */
   base?: number;
+  /** solo en este equipo: horómetro que tenía esa versión (unidades) */
+  baseHour?: number;
   /** id del viaje o alquiler con el que se eliminó: al recuperarlo, vuelve junto con él */
   deletedWith?: string;
 }

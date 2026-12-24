@@ -109,6 +109,23 @@ await step('F-01c', 'El horómetro anotado sin señal no se pierde', async () =>
   for (const d of [A, B]) { const x = (await d.all('units'))[0]; same([x.hourmeter, x.plate], [1500, 'ABC-123'], d.name); }
   await allEqual(email, A, B);
 });
+await step('F-01d', 'Corregir un horómetro mal escrito no se deshace con un cambio de otro equipo', async () => {
+  const { email, A, B } = await pair(); const u = (await A.all('units'))[0].id;
+  const unit = async (d, k, v) => { await d.go('unidades/editar/' + u); await d.fill(k, v); await d.save(); };
+  await unit(A, 'hourmeter', 15000); await A.sync(); await B.sync();
+  await B.ctx.setOffline(true); await unit(B, 'plate', 'XYZ-999');
+  await unit(A, 'hourmeter', 1500); await A.sync();
+  await B.ctx.setOffline(false); await B.sync(); await A.sync();
+  for (const d of [A, B]) same((await d.all('units'))[0].hourmeter, 1500, d.name);
+  await allEqual(email, A, B);
+});
+await step('F-01e', 'Equipos que ya eran distintos antes de actualizar la app quedan iguales', async () => {
+  const { email, A, B, t } = await pair(); await A.price(t.id, 900); await A.sync(); await B.sync();
+  await A.page.waitForTimeout(61000); const c = (await A.all('clients'))[0]; await A.trip(c.id, 'OTRO', 10); await A.sync(); await B.sync();
+  // así lo dejaba la versión anterior: A con un valor viejo, marcado como sincronizado
+  await A.page.evaluate(id => new Promise(res => { const r = indexedDB.open('prgroup'); r.onsuccess = () => { const tx = r.result.transaction('trips', 'readwrite'), s = tx.objectStore('trips'); s.get(id).onsuccess = e => { const x = e.target.result; s.put({ ...x, total: 720, version: x.version + 5, updatedAt: x.updatedAt - 1000 }); }; tx.oncomplete = () => { r.result.close(); localStorage.removeItem('pr_sync_rules'); res(); }; }; }), t.id);
+  await A.sync(); same((await A.all('trips')).find(x => x.id === t.id).total, 900, 'A'); await B.sync(); await allEqual(email, A, B);
+});
 await step('F-02', 'Llega un viaje o alquiler nuevo con la lista abierta: la pantalla no queda en blanco', async () => {
   const { A, B, c } = await pair();
   for (const [i, s] of ['viajes', 'inicio', 'cobranzas'].entries()) {
@@ -149,6 +166,15 @@ await step('F-06', 'Archivos pesados: el gasto sube aunque los archivos fallen, 
   assert((await cloudRows(email, 'expenses')).some(e => e.description === 'PEAJE URGENTE'), 'El gasto no subió');
   block = false; await A.sync(); await B.sync();
   same((await B.all('attachments')).map(a => a.blobSize), [7_000_000, 7_000_000], 'Archivos en B');
+});
+await step('F-06b', 'Lo que se guarda mientras suben archivos lentos no espera a que terminen', async () => {
+  const { email, A } = await pair();
+  await A.page.route(/:8080\//, async r => { if ((r.request().postData() || '').includes('attachment_parts')) await new Promise(s => setTimeout(s, 3000)); await r.continue().catch(() => {}); });
+  await A.go('documentos/nuevo'); await A.fill('name', 'LENTO'); await A.page.locator('input[type=file]').setInputFiles({ name: 'l.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(5_000_000, 65) }); await A.page.waitForTimeout(600); await A.save();
+  await A.page.waitForTimeout(5000); await A.go('gastos/nuevo'); await A.fill('description', 'DURANTE'); await A.fill('amount', 5); await A.save();
+  await A.page.waitForTimeout(9000);
+  assert((await cloudRows(email, 'expenses')).some(e => e.description === 'DURANTE'), 'El gasto esperó a los archivos');
+  assert(!(await cloudRows(email, 'attachments')).length, 'La prueba no sirve: el archivo ya había terminado');
 });
 await step('F-07', 'Tocar el nombre o la ayuda de un campo no cambia su valor', async () => {
   const A = await device('A'); await A.client('CLIENTE QA'); const p = A.page;

@@ -36,8 +36,9 @@ async function writeOperation(kind: 'viaje' | 'alquiler', rec: Partial<Trip & Re
   if (prev?.deletedAt) throw new Error('Este registro está en la papelera. Recupéralo antes de editarlo.');
   let r: Receivable | undefined = rec.receivableId || prev?.receivableId ? await db.receivables.get(rec.receivableId || prev.receivableId) : undefined;
   // alquiler activo sin total aún: no genera deuda todavía
-  const debt = !!r || (Number(rec.total ?? prev?.total) > 0 && !(kind === 'alquiler' && (rec.status ?? prev?.status) === 'activo'));
-  const saved: any = await save(table, (debt ? { ...rec, receivableId: r?.id || uid() } : rec) as any);
+  // sin permiso de cobranzas no se revive una deuda que está en la papelera
+  const debt = r?.deletedAt && !can('cobranzas') ? false : !!r || (Number(rec.total ?? prev?.total) > 0 && !(kind === 'alquiler' && (rec.status ?? prev?.status) === 'activo'));
+  const saved: any = await save(table, (debt ? { ...rec, receivableId: r?.id || rec.receivableId || prev?.receivableId || uid() } : rec) as any);
   if (debt) {
     const client = await db.clients.get(saved.clientId);
     const issue = kind === 'viaje' ? saved.date : (saved.endDate || saved.startDate);
@@ -98,7 +99,7 @@ export function restoreOperation(kind: 'viaje' | 'alquiler', id: string): Promis
     const r = rec.receivableId ? await db.receivables.get(rec.receivableId) : undefined;
     if (!r?.deletedAt) return;
     // lo eliminado con versiones anteriores no lleva la marca deletedWith: se reconoce porque se borró en el mismo momento que la deuda
-    const together = (p: Payment) => p.deletedWith ? p.deletedWith === id : Math.abs(p.deletedAt! - r.deletedAt!) < 5000;
+    const together = (p: Payment) => p.deletedWith || r.deletedWith ? p.deletedWith === id : Math.abs(p.deletedAt! - r.deletedAt!) < 5000;
     await restore('receivables', r.id);
     for (const p of await db.payments.where('receivableId').equals(r.id).toArray())
       if (p.deletedAt && isAutoPayment(p) && together(p)) await restore('payments', p.id);

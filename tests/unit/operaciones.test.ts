@@ -90,6 +90,30 @@ describe('papelera (F-05)', () => {
   });
 });
 
+describe('casos hallados en la revisión', () => {
+  it('editar un viaje cuya deuda aún no llegó no crea una segunda deuda', async () => {
+    const t = await saveOperation('viaje', trip());
+    await db.receivables.clear();
+    const e = await saveOperation('viaje', { ...t, notes: 'x' });
+    expect(e.receivableId).toBe(t.receivableId);
+  });
+  it('recuperar un viaje no trae un pago automático anulado antes', async () => {
+    let t = await saveOperation('viaje', trip({ payMode: 'contado' }));
+    t = await saveOperation('viaje', { ...t, payMode: 'credito' });
+    t = await saveOperation('viaje', { ...t, payMode: 'contado' });
+    await deleteOperation('viaje', t.id); await restoreOperation('viaje', t.id);
+    expect(await balance(t.receivableId)).toBe(0);
+    expect(await live('payments')).toHaveLength(1);
+  });
+  it('el chofer no revive una deuda eliminada al editar el viaje', async () => {
+    const t = await saveOperation('viaje', trip());
+    await db.receivables.update(t.receivableId, { deletedAt: 5 });
+    session.set(user('operador'));
+    await saveOperation('viaje', { ...t, notes: 'x' });
+    expect(await live('receivables')).toHaveLength(0);
+  });
+});
+
 describe('permisos al eliminar (F-12)', () => {
   it('sin permiso de cobranzas no se elimina un viaje con deuda', async () => {
     const t = await saveOperation('viaje', trip());
