@@ -1,18 +1,81 @@
-name: Publicar en GitHub Pages
+name: Verificar y publicar
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Volver a una versión anterior: escribe su etiqueta (publicada-…) o su commit. Vacío = publicar main.'
+        required: false
+        default: ''
 permissions:
-  contents: write
-concurrency:
-  group: pages
-  cancel-in-progress: true
+  contents: read
 jobs:
-  build-deploy:
+  verificar:
+    # al volver a una versión anterior no se repiten las pruebas: ya se publicó antes
+    if: github.event_name != 'workflow_dispatch' || inputs.version == ''
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: verificar-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      CHROME: /usr/bin/google-chrome
+      OUT: ${{ github.workspace }}/capturas
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm run lint
+      - name: Pruebas de cálculos, copias y permisos
+        run: npm test
+      - run: npm run build
+      - name: Abrir la app y el emulador de Firebase (nunca la base real)
+        run: |
+          npx vite preview --port 4173 &
+          npm run emulador > emulador.log 2>&1 &
+          for i in $(seq 90); do curl -s -o /dev/null localhost:4173 && curl -s -o /dev/null 127.0.0.1:9099 && curl -s -o /dev/null 127.0.0.1:8080 && exit 0; sleep 2; done
+          cat emulador.log; exit 1
+      - name: Pruebas de la app
+        run: npm run test:e2e
+      - name: Pruebas de sincronización
+        run: npm run test:sync
+      - name: Pruebas de errores ya corregidos
+        run: npm run test:regresion
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas-de-la-falla
+          path: capturas
+  publicar:
+    needs: verificar
+    # solo main, y solo si las pruebas pasaron (o si se vuelve a una versión anterior)
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (needs.verificar.result == 'success' || (needs.verificar.result == 'skipped' && inputs.version != ''))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publicar
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Elegir la versión anterior
+        if: inputs.version != ''
+        run: |
+          commit=$(git rev-parse --verify --quiet "refs/tags/$VERSION^{commit}" || git rev-parse --verify --quiet "$VERSION^{commit}") || { echo "No existe la versión $VERSION"; exit 1; }
+          git merge-base --is-ancestor "$commit" origin/main || { echo "Esa versión nunca estuvo en main"; exit 1; }
+          git checkout --detach "$commit"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -22,12 +85,20 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
       - name: Publicar en la rama gh-pages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd dist
-          touch .nojekyll
-          git init -q -b gh-pages
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -qm "Publicar ${GITHUB_SHA::7}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" gh-pages
+          sha=$(git rev-parse --short=7 HEAD)
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          (
+            cd dist
+            touch .nojekyll
+            git init -q -b gh-pages
+            git add -A
+            git commit -qm "Publicar $sha"
+            git push -f "$url" gh-pages
+          )
+          # etiqueta para poder volver a esta versión
+          if [ -z "$VERSION" ]; then tag="publicada-$(TZ=America/Lima date +%Y%m%d-%H%M)-$sha"; git tag "$tag"; git push "$url" "$tag"; fi

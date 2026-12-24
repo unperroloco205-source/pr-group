@@ -67,7 +67,9 @@ function useOpsRows<T extends Trip | Rental>(table: 'trips' | 'rentals') {
   const [uf] = useUnitFilter();
   return useLiveQuery(async () => {
     const [rows, rs, ps] = await Promise.all([db.table(table).toArray(), db.receivables.toArray(), db.payments.toArray()]);
-    return byUnit(alive(rows as T[]), uf).map(r => ({ r, st: r.receivableId ? info(rs.find(x => x.id === r.receivableId)!, ps) : null }));
+    const debts = new Map(alive(rs).map(x => [x.id, x]));
+    // la deuda puede faltar o estar en la papelera: la lista se muestra igual, sin estado de cobro
+    return byUnit(alive(rows as T[]), uf).map(r => { const d = r.receivableId && debts.get(r.receivableId); return { r, st: d ? info(d, ps) : null }; });
   }, [uf]) || [];
 }
 

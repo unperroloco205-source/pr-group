@@ -12,6 +12,12 @@ export interface Base {
   sync?: 'pendiente' | 'sincronizado';
   deviceId?: string;
   version?: number;
+  /** solo en este equipo: fecha de la versión que ya estaba en la nube cuando se empezó a editar aquí */
+  base?: number;
+  /** solo en este equipo: horómetro que tenía esa versión (unidades) */
+  baseHour?: number;
+  /** id del viaje o alquiler con el que se eliminó: al recuperarlo, vuelve junto con él */
+  deletedWith?: string;
 }
 
 export type Role = 'admin' | 'socio' | 'operador';
@@ -125,7 +131,7 @@ export interface Incident extends Base {
 }
 
 export interface Audit { id: string; at: number; userId?: string; userName?: string; table: string; recordId: string; action: 'crear' | 'editar' | 'eliminar' | 'restaurar' | 'importar'; changes?: Record<string, [unknown, unknown]>; label?: string }
-export interface Setting { key: string; value: any }
+export interface Setting { key: string; value: any; /** momento del cambio (para sincronizar) */ at?: number }
 export interface Seen { key: string; at: number }
 
 export class PRDB extends Dexie {

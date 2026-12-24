@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Unit, type Client } from '../db';
 import { addFiles, alive, canUnit, remove, save, session } from '../data';
@@ -102,7 +102,14 @@ export function useForm<T extends Record<string, any>>(init: T) {
   return { f, setF, set, txt, numb };
 }
 
-export function F({ label, children, hint, wide }: { label: string; children: ReactNode; hint?: string; wide?: boolean }) {
+/**
+ * Campo con su nombre arriba. `forId` se usa cuando dentro hay botones: un <label> que envuelve botones los
+ * activa al tocar el nombre o la ayuda, y cambiaría el valor. Con forId el nombre solo enfoca ese control.
+ */
+export function F({ label, children, hint, wide, forId, group }: { label: string; children: ReactNode; hint?: string; wide?: boolean; forId?: string; /** grupo de opciones sin un control principal */ group?: boolean }) {
+  const id = useId();
+  if (group) return <div className={'field' + (wide ? ' wide' : '')} role="group" aria-labelledby={id}><span id={id}>{label}</span>{children}{hint && <small>{hint}</small>}</div>;
+  if (forId) return <div className={'field' + (wide ? ' wide' : '')}><span><label htmlFor={forId}>{label}</label></span>{children}{hint && <small>{hint}</small>}</div>;
   return <label className={'field' + (wide ? ' wide' : '')}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
@@ -169,7 +176,7 @@ export function useClientName() {
 
 // ---------- adjuntos ----------
 export function Attachments({ ids, onChange, ownerType, label = 'Adjuntos', readOnly }: { ids?: string[]; onChange?: (ids: string[]) => void; ownerType?: string; label?: string; readOnly?: boolean }) {
-  const list = useLiveQuery(async () => (await db.attachments.bulkGet(ids || [])).filter(a => a && !a.deletedAt), [JSON.stringify(ids || [])]) || [];
+  const list = useLiveQuery(async () => (await db.attachments.bulkGet(ids || [])).filter(a => a?.blob && !a.deletedAt), [JSON.stringify(ids || [])]) || [];
   const [busy, setBusy] = useState(false);
   const urls = useMemo(() => list.map(a => a!.mime.startsWith('image/') ? URL.createObjectURL(a!.blob) : ''), [list]);
   useEffect(() => () => urls.forEach(u => u && URL.revokeObjectURL(u)), [urls]);

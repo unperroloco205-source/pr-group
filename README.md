@@ -60,4 +60,15 @@ Tecnologías: React 19, TypeScript, Vite, Dexie.js (IndexedDB), Workbox (service
 Cada registro tiene id único (UUID), `createdAt/updatedAt`, `version`, `deviceId`, `sync: pendiente` y borrado lógico (`deletedAt`),
 listo para una futura sincronización entre dispositivos sin duplicados (última versión gana por `updatedAt`).
 
-Publicación: cada `push` a `main` compila y publica en la rama `gh-pages` (GitHub Pages, `.github/workflows/deploy.yml`).
+Pruebas (la app con `npm run build` y `npm run preview`; las de sincronización, además, con `npm run emulador`, que requiere Java):
+
+```bash
+npm test                 # cálculos, copias y permisos (base en memoria)
+npm run test:e2e         # recorrido completo en Chrome
+npm run test:sync        # celular y PC contra el emulador de Firebase, nunca la base real
+npm run test:regresion   # errores graves ya corregidos, con varios equipos
+```
+
+Publicación (`.github/workflows/deploy.yml`): cada `push` a `main` corre todas las pruebas y, **solo si pasan**, publica en la rama `gh-pages` (GitHub Pages) y deja una etiqueta `publicada-AAAAMMDD-HHMM-commit`. En los pull requests se prueba sin publicar.
+
+Volver a una versión anterior: en GitHub, Actions → «Verificar y publicar» → Run workflow (rama `main`) y escribir la etiqueta `publicada-…` o el commit. No cambia los datos de los equipos ni de la nube.

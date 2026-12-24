@@ -8,7 +8,11 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:e2e": "node tests/e2e.mjs http://localhost:4173/"
+    "test:e2e": "node tests/e2e.mjs http://localhost:4173/",
+    "test": "vitest run",
+    "test:sync": "node tests/sync.mjs http://localhost:4173/",
+    "test:regresion": "node tests/regresion.mjs http://localhost:4173/",
+    "emulador": "npx --yes firebase-tools@15.40.0 emulators:start --only auth,firestore --project demo-prgroup"
   },
   "dependencies": {
     "@fontsource/montserrat": "^5.3.1",

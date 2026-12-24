@@ -1,26 +1,40 @@
-import { db } from '../db';
+import { db, type User } from '../db';
+import { can, canUnit, session } from '../data';
 import { dueAlarms, info, offsetLabel } from './receivables';
 import { docAlerts, maintAlerts } from './ops';
 import { money, today } from './format';
 
 export interface Pending { key: string; title: string; body: string; url: string }
 
-/** Calcula las alertas activas que aún no se notificaron en el sistema. Sirve en la app y en el service worker. */
+/** Usuario para el que se calculan los avisos: el que está dentro o, con la app cerrada, el último que entró en este equipo. */
+async function viewer(): Promise<User | undefined> {
+  if (session.user) return session.user;
+  const id = (await db.settings.get('notifUser'))?.value;
+  const u = id ? await db.users.get(id) : undefined;
+  return u?.active && !u.deletedAt ? u : undefined;
+}
+
+/**
+ * Alertas activas que puede ver el usuario: cobranzas solo con ese permiso, y documentos y mantenimiento
+ * solo de sus unidades. Sirve en la app y en el service worker.
+ */
 export async function activeAlerts(): Promise<Pending[]> {
   const now = today();
+  const me = await viewer();
+  if (!me) return [];
   const [rs, ps, clients, docs, plans, units, extraS] = await Promise.all([
     db.receivables.toArray(), db.payments.toArray(), db.clients.toArray(), db.docs.toArray(),
     db.plans.toArray(), db.units.toArray(), db.settings.get('extraAlarms'),
   ]);
   const extra: number[] = extraS?.value || [];
   const out: Pending[] = [];
-  for (const a of dueAlarms(rs, ps, extra, now)) {
+  if (can('cobranzas', me)) for (const a of dueAlarms(rs.filter(r => !r.unitId || r.unitId === 'general' || canUnit(r.unitId, me)), ps, extra, now)) {
     const r = rs.find(x => x.id === a.receivableId)!;
     const c = clients.find(x => x.id === r.clientId);
     out.push({ key: 'n:' + a.key, title: `Cobranza: ${c?.name || 'Cliente'} - ${offsetLabel(-info(r, ps, now).daysToDue)}`, body: `Saldo ${money(info(r, ps, now).balance)} · ${r.description}`, url: '#/cobranzas/' + r.id });
   }
-  for (const a of docAlerts(docs, now)) out.push({ key: `n:doc:${a.id}:${a.date}:${a.detail.startsWith('Vencido') ? 'v' : a.level}`, title: `Documento: ${a.title}`, body: `${units.find(u => u.id === a.unitId)?.code || ''} · ${a.detail}`, url: '#/documentos' });
-  for (const a of maintAlerts(plans, units, now)) out.push({ key: `n:mt:${a.id}:${a.level}:${(plans.find(p => p.id === a.id)?.lastHourmeter) || 0}`, title: `Mantenimiento: ${a.title}`, body: `${units.find(u => u.id === a.unitId)?.code || ''} · ${a.detail}`, url: '#/mantenimiento' });
+  if (can('documentos', me)) for (const a of docAlerts(docs, now)) if (canUnit(a.unitId, me)) out.push({ key: `n:doc:${a.id}:${a.date}:${a.detail.startsWith('Vencido') ? 'v' : a.level}`, title: `Documento: ${a.title}`, body: `${units.find(u => u.id === a.unitId)?.code || ''} · ${a.detail}`, url: '#/documentos' });
+  if (can('mantenimiento', me)) for (const a of maintAlerts(plans, units, now)) if (canUnit(a.unitId, me)) out.push({ key: `n:mt:${a.id}:${a.level}:${(plans.find(p => p.id === a.id)?.lastHourmeter) || 0}`, title: `Mantenimiento: ${a.title}`, body: `${units.find(u => u.id === a.unitId)?.code || ''} · ${a.detail}`, url: '#/mantenimiento' });
   return out;
 }
 

@@ -26,7 +26,7 @@ const PERM: Record<string, Perm> = {
   viajes: 'viajes', alquileres: 'alquileres', clientes: 'clientes', cotizaciones: 'cotizaciones', cobranzas: 'cobranzas',
   gastos: 'gastos', combustible: 'combustible', mantenimiento: 'mantenimiento', planes: 'mantenimiento', horometro: 'horometro',
   documentos: 'documentos', checklist: 'checklist', incidencias: 'checklist', reportes: 'reportes', usuarios: 'usuarios',
-  configuracion: 'config', papelera: 'config', historial: 'config', copias: 'copias',
+  configuracion: 'config', papelera: 'config', historial: 'config', copias: 'copias', nube: 'copias',
 };
 
 export function Router({ route }: { route: string[] }) {

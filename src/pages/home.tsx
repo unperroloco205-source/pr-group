@@ -59,7 +59,7 @@ export function Dashboard() {
     const [rs, ps, docs, plans, units, extra, rentals] = await Promise.all([db.receivables.toArray(), db.payments.toArray(), db.docs.toArray(), db.plans.toArray(), db.units.toArray(), db.settings.get('extraAlarms'), db.rentals.toArray()]);
     const R = byUnit(alive(rs), uf);
     const open = R.map(r => ({ r, i: info(r, ps) })).filter(x => x.i.balance > 0);
-    const alarms = dueAlarms(R, ps, extra?.value || []).slice(0, 6);
+    const alarms = can('cobranzas') ? dueAlarms(R, ps, extra?.value || []).slice(0, 6) : [];
     let month: any[] = [];
     if (can('reportes')) {
       const all: any = {};
@@ -71,8 +71,8 @@ export function Dashboard() {
     return {
       open, alarms, month, t, todayTrips, last,
       units: alive(units).filter(u => u.active && canUnit(u.id) && (uf === 'all' || u.id === uf)).sort((a, b) => a.code.localeCompare(b.code)),
-      docs: byUnit(docAlerts(alive(docs)), uf), maint: byUnit(maintAlerts(alive(plans), units), uf),
-      active: byUnit(alive(rentals), uf).filter(r => r.status === 'activo'),
+      docs: can('documentos') ? byUnit(docAlerts(alive(docs)), uf) : [], maint: can('mantenimiento') ? byUnit(maintAlerts(alive(plans), units), uf) : [],
+      active: !can('alquileres') ? [] : byUnit(alive(rentals), uf).filter(r => r.status === 'activo'),
     };
   }, [uf]);
   if (!d) return <div className="page"><div className="skeleton" /><div className="skeleton" /></div>;
