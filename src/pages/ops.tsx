@@ -4,7 +4,7 @@ import { db, type Client, type Trip, type Rental, type Receivable } from '../db'
 import { alive, can, canUnit, save, session, uid } from '../data';
 import { Badge, Empty, F, Page, Search, Sheet, WaButton, byUnit, go, useClientName, useClients, useUnitFilter, useUnitName } from '../ui/kit';
 import { Icon } from '../ui/icons';
-import { SyncStatusIndicator, confirmSave } from '../ui/registro';
+import { SyncStatus, confirmSave } from '../ui/registro';
 import { clientError, clientWarnings, findDuplicates, repeatedIds } from '../logic/clients';
 import { CrudForm, previewRows, type Fd } from './crud';
 import { addDays, dtKey, fdate, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
@@ -26,7 +26,7 @@ export function Clients() {
     {!list.length && <Empty>Aún no hay clientes. Registra el primero con su RUC y WhatsApp.</Empty>}
     <div className="list">{list.map(({ c, bal }) => <button key={c.id} className="item" onClick={() => go('clientes/' + c.id)}>
       <div><b>{c.name}</b><small>{c.ruc ? 'RUC ' + c.ruc : 'Sin RUC'}{c.whatsapp ? ' · ' + c.whatsapp : ''}</small></div>
-      <SyncStatusIndicator t="clients" r={c} compact />
+      <SyncStatus t="clients" r={c} compact />
       {rep.has(c.id) && <Badge k="warn">Posible repetido</Badge>}
       {can('cobranzas') && bal > 0 && <Badge k="warn">{money(bal)}</Badge>}
     </button>)}</div>
@@ -118,7 +118,7 @@ export function Trips() {
       </button>
       {items.map(({ r, st }) => <div key={r.id} className="item trip">
         <button className="tap" onClick={() => go('viajes/' + r.id)}><span className="vt">{tripTitle(r)}</span><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)}{r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></button>
-        <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}<SyncStatusIndicator t="trips" r={r} compact /></div>
+        <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}<SyncStatus t="trips" r={r} compact /></div>
         <button className="rep" aria-label="Repetir viaje" title="Repetir viaje" data-testid="repeat-btn" onClick={() => repeatTrip(r, { client: cn(r.clientId), unit: un(r.unitId) })}><Icon n="repeat" s={20} /></button>
       </div>)}
     </div>)}</div>
@@ -333,7 +333,7 @@ export function Rentals() {
     <div className="list">{list.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('alquileres/' + r.id)}>
       <div><b>{cn(r.clientId)}</b><small>{fdt(r.startDate, r.startTime)}{r.endDate ? ' al ' + fdt(r.endDate, r.endTime) : ''} · {un(r.unitId)} · {num(r.quantity)} {MODE_LABEL[r.mode]?.toLowerCase()}(s){r.obra ? ' · ' + r.obra : ''}</small></div>
       <div className="right">{can('precios') && <b>{money(r.total)}</b>}
-        {r.status === 'activo' ? <Badge k="info">En curso</Badge> : st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}<SyncStatusIndicator t="rentals" r={r} compact /></div>
+        {r.status === 'activo' ? <Badge k="info">En curso</Badge> : st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}<SyncStatus t="rentals" r={r} compact /></div>
     </button>)}</div>
   </Page>;
 }

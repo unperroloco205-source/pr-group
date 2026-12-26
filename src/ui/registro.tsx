@@ -27,7 +27,7 @@ let openPlan: (p: SavePlan<any>, res: (r: { value: any } | null) => void) => voi
 /** Muestra la vista previa y guarda solo si la persona confirma. Devuelve null si volvió a editar. */
 export const confirmSave = <T,>(p: SavePlan<T>): Promise<{ value: T } | null> => new Promise(res => openPlan(p, res));
 
-export function SaveConfirmationModal() {
+export function SaveConfirmation() {
   const [s, setS] = useState<{ p: SavePlan<any>; res: (r: { value: any } | null) => void } | null>(null);
   const [phase, setPhase] = useState<'revisar' | 'guardando'>('revisar');
   const [err, setErr] = useState('');
@@ -95,7 +95,7 @@ export function useSyncState(): SyncState {
 }
 
 /** Estado de un registro. En las listas (compact) solo aparece si falta algo; en el detalle, siempre. */
-export function SyncStatusIndicator({ t, r, compact }: { t: DataTable; r: any; compact?: boolean }) {
+export function SyncStatus({ t, r, compact }: { t: DataTable; r: any; compact?: boolean }) {
   const s = useSyncState();
   const pend = r?.sync === 'pendiente';
   const err = useLiveQuery(() => pend ? db.syncerr.get(`${t}:${r.id}`) : undefined, [pend, r?.id, t]);
@@ -110,7 +110,7 @@ export function SyncStatusIndicator({ t, r, compact }: { t: DataTable; r: any; c
 const mine = (r: any) => !r.unitId || r.unitId === 'general' || canUnit(r.unitId);
 async function openConflicts() { return (await db.conflicts.where('status').equals('abierto').toArray()).filter(c => !c.deletedAt && canResolve(c)); }
 
-export function OfflineStatusIndicator() {
+export function OfflineIndicator() {
   const s = useSyncState();
   const [online, setOnline] = useState(navigator.onLine);
   const [open, setOpen] = useState(false);
@@ -128,7 +128,7 @@ export function OfflineStatusIndicator() {
   return <>
     <button type="button" className={'net ' + k} data-testid="net" title={title} aria-label={`${title}. Ver pendientes`} onClick={() => setOpen(true)}><i /><span className="long">{long}</span><span className="short">{short}</span></button>
     {/* fuera del encabezado: su efecto de vidrio encerraría la hoja dentro de él */}
-    {open && createPortal(<PendingOperationsPanel onClose={() => setOpen(false)} />, document.body)}
+    {open && createPortal(<PendingOperations onClose={() => setOpen(false)} />, document.body)}
   </>;
 }
 
@@ -145,7 +145,7 @@ async function pendingList(): Promise<Pending[]> {
     .sort((a, b) => b.r.updatedAt - a.r.updatedAt);
 }
 
-export function PendingOperationsPanel({ onClose }: { onClose: () => void }) {
+export function PendingOperations({ onClose }: { onClose: () => void }) {
   const s = useSyncState();
   const cn = useClientName(), un = useUnitName();
   const [busy, setBusy] = useState(false);
@@ -179,7 +179,7 @@ export function PendingOperationsPanel({ onClose }: { onClose: () => void }) {
     {d.pend.length > 0 && <><h3>{s.email ? 'Por subir' : 'Guardados solo en este equipo'} ({d.pend.length})</h3>
       <div className="list">{d.pend.slice(0, 50).map(x => <div key={x.t + x.r.id} className="item" data-testid="pending-item">
         <div><b>{TABLE_LABEL[x.t]}{label(x.t, x.r) ? ': ' + label(x.t, x.r) : ''}</b><small>{sub(x.r)}</small>{x.err && <small className="bad-t">{x.err}</small>}</div>
-        <SyncStatusIndicator t={x.t} r={x.r} compact={!!s.email} />
+        {s.email && <SyncStatus t={x.t} r={x.r} compact />}
       </div>)}</div>
       {d.pend.length > 50 && <p className="muted small">y {d.pend.length - 50} más.</p>}</>}
     {d.drafts.length > 0 && <><h3>Borradores sin guardar</h3>

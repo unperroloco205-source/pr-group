@@ -20,7 +20,7 @@ const debt = async (d, id) => d.go('cobranzas/' + id);
 async function payFull(d, receivableId) { await debt(d, receivableId); await d.page.getByRole('button', { name: 'Marcar pagado' }).click(); await d.page.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); await confirm(d.page); }
 /** Espera lo que dice el indicador del encabezado (solo el texto que se ve). */
 const net = (d, re, timeout = 20000) => d.page.waitForFunction(x => new RegExp(x).test(document.querySelector('[data-testid=net]')?.innerText || ''), re, { timeout });
-const panel = async d => { await d.page.locator('[data-testid=net]').click(); await d.page.waitForSelector('[data-testid=pending-panel]'); return d.page.locator('.sheet').innerText(); };
+const panel = async d => { await d.page.locator('[data-testid=net]').click(); await d.page.waitForSelector('[data-testid=pending-panel]'); await d.page.waitForTimeout(500); return d.page.locator('.sheet').innerText(); };
 const closePanel = d => d.page.getByRole('button', { name: 'Cerrar' }).click();
 
 await step('G1', 'Crear cliente y viaje con Internet: el aviso dice «sincronizado» solo cuando la nube lo tiene', async () => {

@@ -4,7 +4,7 @@ import { db, type Unit, type Client } from '../db';
 import { addFiles, alive, canUnit, remove, session } from '../data';
 import { waLink } from '../logic/whatsapp';
 import { QuickClientForm } from './QuickClientForm';
-import { SaveConfirmationModal } from './registro';
+import { SaveConfirmation } from './registro';
 
 // ---------- router por hash ----------
 export function useRoute(): string[] {
@@ -53,7 +53,7 @@ export function Overlays() {
   }, []);
   return <>
     {t && <div className={'toast ' + t.k} role="status" onClick={() => setT(null)}>{t.m}</div>}
-    <SaveConfirmationModal />
+    <SaveConfirmation />
     {q && <div className="sheet-bg" onClick={() => { q.res(false); setQ(null); }}>
       <div className="sheet small" onClick={e => e.stopPropagation()} role="dialog">
         <p style={{ whiteSpace: 'pre-line' }}>{q.m}</p>
@@ -67,9 +67,12 @@ export function Overlays() {
 }
 
 // ---------- layout ----------
-export function Page({ title, children, actions, backTo }: { title: string; children: ReactNode; actions?: ReactNode; backTo?: string | boolean }) {
+/** Secciones que llevan una máquina recortada de las fotos bajo el título (public/corte-….webp). */
+const PAGE_PHOTO: Record<string, string> = { Viajes: 'viajes', Alquileres: 'alquileres', Mantenimiento: 'taller', Flota: 'viajes' };
+export function Page({ title, children, actions, backTo, photo = PAGE_PHOTO[title] }: { title: string; children: ReactNode; actions?: ReactNode; backTo?: string | boolean; photo?: string }) {
   return <section className="page">
-    <div className="page-head">
+    <div className={'page-head' + (photo ? ' photo' : '')}>
+      {photo && <img src={import.meta.env.BASE_URL + `corte-${photo}.webp`} alt="" />}
       {backTo !== false && <button className="icon-btn" aria-label="Volver" onClick={() => typeof backTo === 'string' ? go(backTo) : back()}>‹</button>}
       <h1>{title}</h1>
       <div className="grow" />
@@ -128,14 +131,12 @@ export function ClientSelect({ value, onChange }: { value?: string; onChange: (v
   const clients = useClients();
   const [adding, setAdding] = useState(false);
   return <>
-    <>
-      <select value={value || ''} onChange={e => e.target.value === '__new' ? setAdding(true) : onChange(e.target.value)} name="clientId" id="f-clientId" required>
-        <option value="">{clients.length ? 'Elegir cliente…' : 'Aún no hay clientes: añade el primero'}</option>
-        <option value="__new">+ AÑADIR CLIENTE NUEVO</option>
-        {clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.ruc ? ' · ' + c.ruc : ''}</option>)}
-      </select>
-      <button type="button" className="btn small client-add" onClick={() => setAdding(true)} data-testid="new-client">+ AÑADIR CLIENTE NUEVO</button>
-    </>
+    <select value={value || ''} onChange={e => e.target.value === '__new' ? setAdding(true) : onChange(e.target.value)} name="clientId" id="f-clientId" required>
+      <option value="">{clients.length ? 'Elegir cliente…' : 'Aún no hay clientes: añade el primero'}</option>
+      <option value="__new">+ AÑADIR CLIENTE NUEVO</option>
+      {clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.ruc ? ' · ' + c.ruc : ''}</option>)}
+    </select>
+    <button type="button" className="btn small client-add" onClick={() => setAdding(true)} data-testid="new-client">+ AÑADIR CLIENTE NUEVO</button>
     {adding && <QuickClientForm onClose={() => setAdding(false)} onSaved={id => { onChange(id); setAdding(false); }} />}
   </>;
 }

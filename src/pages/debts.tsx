@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Receivable, type Trip, type Client } from '../db';
 import { alive, getSetting, remove, save, uid } from '../data';
 import { Attachments, Badge, Empty, F, Kpi, Page, Search, Sheet, ask, byUnit, go, toast, useClientName, useUnitFilter, useUnitName, useForm, WaButton } from '../ui/kit';
-import { SyncStatusIndicator, confirmSave, type PreviewRow } from '../ui/registro';
+import { SyncStatus, confirmSave, type PreviewRow } from '../ui/registro';
 import { CrudForm, type Fd } from './crud';
 import { addDays, fdate, fdatetime, fdt, money, nowTime, round2, today } from '../logic/format';
 import { allocate, info, oldestFirst, schedule, STATUS_LABEL, type RStatus, type RInfo } from '../logic/receivables';
@@ -72,7 +72,7 @@ function DebtList({ clientId, onView }: { clientId?: string; onView?: (v: 'clien
       <div className="right">
         <b className={x.i.status === 'vencida' ? 'bad-t' : ''}>{money(x.i.balance)}</b>
         <Badge k={x.i.status}>{STATUS_LABEL[x.i.status]}</Badge>
-        <SyncStatusIndicator t="receivables" r={x.r} compact />
+        <SyncStatus t="receivables" r={x.r} compact />
         {x.i.partial && x.i.status !== 'pago_parcial' && <Badge k="pago_parcial">Parcial</Badge>}
         {x.i.balance > 0 && <button className="btn small" onClick={() => setPay(x)}>Abonar</button>}
       </div>
@@ -315,7 +315,7 @@ export function DebtDetail({ id }: { id: string }) {
     <div className="card">
       <div className="row"><h2 className="grow">{c?.name}</h2><Badge k={i.status}>{STATUS_LABEL[i.status]}</Badge></div>
       <p>{r.description}</p>
-      <SyncStatusIndicator t="receivables" r={r} />
+      <SyncStatus t="receivables" r={r} />
       <p className="muted">Unidad: {un(r.unitId)} · Generada {fdate(r.issueDate)} · Fecha acordada <b>{fdate(r.dueDate)}</b>
         {i.balance > 0 && (i.daysToDue < 0 ? ` · vencida hace ${-i.daysToDue} días` : i.daysToDue === 0 ? ' · vence hoy' : ` · faltan ${i.daysToDue} días`)}</p>
       <div className="kpis three" data-testid="debt-kpis">
@@ -345,7 +345,7 @@ export function DebtDetail({ id }: { id: string }) {
       <h3>Abonos</h3>
       {!d.alive.length && <p className="muted">Sin abonos.</p>}
       <div className="list">{d.alive.map(p => <div className="item" key={p.id}>
-        <div><b>{money(p.amount)}</b><small>{fdt(p.date, p.time)} · {p.method}{p.reference ? ' · ' + p.reference : ''}</small><SyncStatusIndicator t="payments" r={p} />
+        <div><b>{money(p.amount)}</b><small>{fdt(p.date, p.time)} · {p.method}{p.reference ? ' · ' + p.reference : ''}</small><SyncStatus t="payments" r={p} />
           {!!p.attachmentIds?.length && <Attachments ids={p.attachmentIds} readOnly label="Comprobante" />}</div>
         <button className="btn small danger ghost" onClick={async () => { if (await ask(`¿Anular el abono de ${money(p.amount)}? Quedará en la papelera y en el historial.`, 'Anular')) { await remove('payments', p.id, 'Abono anulado'); toast('Abono anulado'); } }}>Anular</button>
       </div>)}</div>

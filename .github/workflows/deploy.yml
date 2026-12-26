@@ -16,7 +16,7 @@ jobs:
     # al volver a una versión anterior no se repiten las pruebas: ya se publicó antes
     if: github.event_name != 'workflow_dispatch' || inputs.version == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     concurrency:
       group: verificar-${{ github.ref }}
       cancel-in-progress: true
@@ -50,6 +50,8 @@ jobs:
         run: npm run test:sync
       - name: Pruebas de errores ya corregidos
         run: npm run test:regresion
+      - name: Pruebas de registro rápido y trabajo sin conexión
+        run: npm run test:registro
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

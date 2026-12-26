@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type DataTable, type Draft, type Perm } from '../db';
 import { can, remove, save, session, uid } from '../data';
 import { Attachments, ClientSelect, F, Page, UnitSelect, ask, back, toast, useForm } from '../ui/kit';
-import { SyncStatusIndicator, confirmSave, type PreviewRow } from '../ui/registro';
+import { SyncStatus, confirmSave, type PreviewRow } from '../ui/registro';
 import { changed, sameValue } from '../logic/merge';
 import { fdate, fdatetime, money, num } from '../logic/format';
 
@@ -117,7 +117,7 @@ export function useDraft(key: string | null, title: string, f: any, setF: (f: an
 /** Estado de sincronización del registro guardado, al día aunque el formulario siga abierto. */
 function LiveState({ t, id }: { t: DataTable; id: string }) {
   const r = useLiveQuery(() => db.table(t).get(id), [t, id]);
-  return <SyncStatusIndicator t={t} r={r} />;
+  return <SyncStatus t={t} r={r} />;
 }
 
 /** "Registrado el … por …" con fecha y hora. */
