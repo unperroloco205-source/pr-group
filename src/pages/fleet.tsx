@@ -3,10 +3,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type DataTable, type MaintPlan } from '../db';
 import { alive, can, save } from '../data';
 import { Badge, Empty, Page, Search, ask, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
+import { Icon } from '../ui/icons';
 import { CrudForm, type Fd } from './crud';
 import { dtKey, fdate, fdt, money, num, nowTime, round2, today } from '../logic/format';
 import { docAlerts, fuelStats, logHourmeter, planStatus } from '../logic/ops';
 import { unitProfit } from './reports';
+
+const TILE_ICON: Record<string, string> = { viajes: 'dump', alquileres: 'key', combustible: 'fuel', mantenimiento: 'wrench', horometro: 'gauge', documentos: 'doc', checklist: 'check', incidencias: 'alert', gastos: 'receipt' };
 
 // ---------- lista genérica ----------
 export function SimpleList<T = any>({ table, title, newPath, path, render, sortKey = 'date', filter, top }: {
@@ -41,7 +44,7 @@ export function Fleet() {
     ['documentos', 'Documentos', 'documentos'], ['checklist', 'Checklist', 'checklist'], ['incidencias', 'Incidencias', 'checklist'], ['gastos', 'Gastos', 'gastos'],
   ].filter(m => can(m[2] as any));
   return <Page title="Flota" backTo={false} actions={can('flota') && <button className="btn primary" onClick={() => go('unidades/nueva')}>+ Unidad</button>}>
-    <div className="tiles">{menu.map(([k, l]) => <button key={k} className="tile" onClick={() => go(k)}>{l}</button>)}</div>
+    <div className="tiles">{menu.map(([k, l]) => <button key={k} className="tile" onClick={() => go(k)}><Icon n={TILE_ICON[k]} s={22} />{l}</button>)}</div>
     <h3>Unidades</h3>
     <div className="list">{units.map(u => {
       const d = data ? docAlerts(data.docs.filter(x => x.unitId === u.id)).length : 0;
@@ -79,7 +82,7 @@ export function UnitDetail({ id }: { id: string }) {
   const u = useLiveQuery(() => db.units.get(id), [id]);
   const p = useLiveQuery(() => unitProfit(id), [id]);
   if (!u) return null;
-  return <Page title={u.code} actions={can('flota') && <button className="btn" onClick={() => go('unidades/editar/' + id)}>Editar</button>}>
+  return <Page title={u.code} photo="flota" actions={can('flota') && <button className="btn" onClick={() => go('unidades/editar/' + id)}>Editar</button>}>
     <div className="card">
       <p>{u.brand} {u.model} {u.year || ''} · Placa <b>{u.plate || '—'}</b> · {u.type || ''} {u.capacity ? u.capacity + ' m³' : ''}</p>
       <p>Horómetro: <b data-testid="unit-hm">{num(u.hourmeter)} h</b></p>
@@ -90,7 +93,7 @@ export function UnitDetail({ id }: { id: string }) {
     </div>
     <div className="tiles">
       {[['viajes', 'Viajes'], ['alquileres', 'Alquileres'], ['combustible', 'Combustible'], ['mantenimiento', 'Mantenimiento'], ['horometro', 'Horómetro'], ['documentos', 'Expediente / documentos'], ['checklist', 'Checklist'], ['gastos', 'Gastos']]
-        .map(([k, l]) => <button key={k} className="tile" onClick={() => { setUnitFilter(id); go(k); }}>{l}</button>)}
+        .map(([k, l]) => <button key={k} className="tile" onClick={() => { setUnitFilter(id); go(k); }}><Icon n={TILE_ICON[k]} s={22} />{l}</button>)}
     </div>
   </Page>;
 }

@@ -28,8 +28,6 @@ export const QUICK: Tile[] = [
   ['clientes/nuevo', 'Cliente', 'user', 'clientes', 'c5'], ['mantenimiento/nuevo', 'Mantenimiento', 'wrench', 'mantenimiento', 'c7'],
 ];
 
-const PILLS: [string, string, any?][] = [['viajes', 'Viajes', 'viajes'], ['viajes/dia', 'Cierre del día', 'viajes'], ['cobranzas', 'Cobranzas', 'cobranzas'], ['alquileres', 'Alquileres', 'alquileres'], ['flota', 'Flota'], ['reportes', 'Reportes', 'reportes']];
-
 export function TileGrid({ tiles }: { tiles: Tile[] }) {
   return <div className="tilegrid">{tiles.filter(t => !t[3] || can(t[3])).map(([p, l, i, , c]) =>
     <button key={p} className={'tile2 ' + (c || '')} onClick={() => go(p)}><span className="ic"><Icon n={i} s={26} /></span><b>{l}</b></button>)}</div>;
@@ -87,44 +85,29 @@ export function Dashboard() {
   const nAlerts = d.alarms.length + d.docs.length + d.maint.length;
   const main = d.units[0];
   return <div className="dash">
-    <div className="dash-head">
-      <h1>Gestión de flota</h1>
-      <p>{hi}, {session.user?.name.split(' ')[0] || ''} · actividad de {uf === 'all' ? 'toda la flota' : un(uf)}</p>
-    </div>
-    <div className="pills" role="tablist">
-      <button className="on" role="tab" aria-selected="true">Inicio</button>
-      {PILLS.filter(p => !p[2] || can(p[2])).map(([k, l]) => <button key={k} role="tab" onClick={() => go(k === 'viajes/dia' ? 'viajes/dia/' + d.t : k)}>{l}</button>)}
-    </div>
     <section className="stage">
+      <div className="hero-top">
+        <div className="dash-head">
+          <p>{hi}, {session.user?.name.split(' ')[0] || ''}</p>
+          <h1>Gestión<br />de flota</h1>
+        </div>
+        <button className="truck" onClick={() => go(main ? 'unidades/' + main.id : 'flota')} aria-label="Ver unidad">
+          <img src={import.meta.env.BASE_URL + 'howo-real.webp'} alt="Volquete HOWO de P&R GROUP" width={900} height={826} />
+          <span className="beacon" aria-hidden="true"><i /></span>
+        </button>
+        {main && <div className="truck-tag" data-testid="truck-tag"><b>{main.code}</b>{main.plate && <span>{main.plate}</span>}{!!main.hourmeter && <small>{num(main.hourmeter, 0)} h</small>}</div>}
+      </div>
       <div className="stats">
         {fin && <button className="stat" onClick={() => go('cobranzas')}><span>Te deben</span><b data-testid="hero-total">{sum(d.open)}</b>
           {vencido.length > 0 ? <i className="chip violet">{sum(vencido)} vencido</i> : <i className="chip lime">al día</i>}</button>}
         <button className="stat" onClick={() => go('viajes/dia/' + d.t)}><span>Viajes hoy</span><b>{tripsToday}</b>{pr && <i className="chip lime">{money(totalToday)}</i>}</button>
-        <button className="stat" onClick={() => go('notificaciones')}><span>Alertas</span><b>{nAlerts}</b><i className={'chip ' + (nAlerts ? 'violet' : 'lime')}>{nAlerts ? 'revisar' : 'ok'}</i></button>
+        <button className="stat" onClick={() => go('notificaciones')}><span>Alertas</span><b>{nAlerts}</b><i className={'chip ' + (nAlerts ? 'violet' : 'lime')}>{nAlerts ? 'revisar' : 'todo bien'}</i></button>
       </div>
-      <button className="truck" onClick={() => go(main ? 'unidades/' + main.id : 'flota')} aria-label="Ver unidad">
-        <span className="glow" />
-        <img src={import.meta.env.BASE_URL + 'howo-holo.webp'} alt="Volquete HOWO de P&R GROUP" width={900} height={1011} />
-        <span className="beacon" aria-hidden="true"><i /></span>
-        {main && <span className="tag" data-testid="truck-tag"><i />{main.code}{main.plate ? <> · <b>{main.plate}</b></> : ''}{main.hourmeter ? ' · ' + num(main.hourmeter, 0) + ' h' : ''}</span>}
-      </button>
     </section>
-    {d.units.length > 0 && <div className="units-row">{d.units.map(u => { const t = d.todayTrips.filter(x => x.unitId === u.id); return <button key={u.id} className="unit-card" onClick={() => go('unidades/' + u.id)}>
-      <div><small>Unidad</small><b>{u.code}</b><small>{u.plate ? 'Placa ' + u.plate + ' · ' : ''}{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
-      <img src={import.meta.env.BASE_URL + 'howo-holo.webp'} alt="" width={60} height={67} />
-    </button>; })}</div>}
-    {can('viajes') && d.last && <div className="card repeat-card">
-      <div className="grow"><small className="muted">Último viaje · {fdate(d.last.date)} {d.last.time || ''}</small><b>{cn(d.last.clientId)}</b>
-        <small className="muted">{[un(d.last.unitId), d.last.material, d.last.origin && d.last.origin + ' → ' + (d.last.destination || ''), pr ? money(d.last.total) : ''].filter(Boolean).join(' · ')}</small></div>
-      <button className="btn primary" data-testid="repeat-last" onClick={() => repeatTrip(d.last!, { client: cn(d.last!.clientId), unit: un(d.last!.unitId) })}><Icon n="repeat" s={18} /> Repetir viaje</button>
-    </div>}
-    <AskBar />
-    {can('viajes') && <button className="card today-card" onClick={() => go('viajes/dia/' + d.t)} data-testid="today-card">
-      <span className="ic"><Icon n="dump" s={24} /></span>
-      <div><b>Cierre del día</b><small>Hoy: {tripsToday} viaje(s){pr ? ' · ' + money(totalToday) : ''}</small></div>
-      <span className="chev">›</span>
-    </button>}
-    <TileGrid tiles={TILES} />
+    <div className="main-actions">
+      {can('viajes') && <button className="btn primary" onClick={() => go('viajes/nuevo')}><Icon n="dump" s={22} /> Nuevo viaje</button>}
+      {fin && <button className="btn dark" onClick={() => go('cobranzas')}><Icon n="money" s={22} /> Cobrar</button>}
+    </div>
     {fin && d.alarms.length > 0 && <div className="card">
       <div className="row"><h3 className="grow ih"><Icon n="bell" s={18} /> Alarmas de cobranza</h3><button className="btn small ghost" onClick={() => go('calendario')}>Calendario</button></div>
       <div className="list">{d.alarms.map(a => { const x = d.open.find(o => o.r.id === a.receivableId)!; return x && <button key={a.key} className="item" onClick={() => go('cobranzas/' + a.receivableId)}>
@@ -132,6 +115,21 @@ export function Dashboard() {
         <div className="right"><b>{money(x.i.balance)}</b><Badge k={x.i.status}>{STATUS_LABEL[x.i.status]}</Badge></div>
       </button>; })}</div>
     </div>}
+    {d.units.length > 1 && <div className="units-row">{d.units.map(u => { const t = d.todayTrips.filter(x => x.unitId === u.id); return <button key={u.id} className="unit-card" onClick={() => go('unidades/' + u.id)}>
+      <div><small>Unidad</small><b>{u.code}</b><small>{u.plate ? 'Placa ' + u.plate + ' · ' : ''}{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
+    </button>; })}</div>}
+    {can('viajes') && d.last && <div className="card repeat-card">
+      <div className="grow"><small className="muted">Último viaje · {fdate(d.last.date)} {d.last.time || ''}</small><b>{cn(d.last.clientId)}</b>
+        <small className="muted">{[un(d.last.unitId), d.last.material, d.last.origin && d.last.origin + ' → ' + (d.last.destination || ''), pr ? money(d.last.total) : ''].filter(Boolean).join(' · ')}</small></div>
+      <button className="btn primary" data-testid="repeat-last" onClick={() => repeatTrip(d.last!, { client: cn(d.last!.clientId), unit: un(d.last!.unitId) })}><Icon n="repeat" s={18} /> Repetir viaje</button>
+    </div>}
+    {can('viajes') && <button className="card today-card" onClick={() => go('viajes/dia/' + d.t)} data-testid="today-card">
+      <span className="ic"><Icon n="dump" s={24} /></span>
+      <div><b>Cierre del día</b><small>Hoy: {tripsToday} viaje(s){pr ? ' · ' + money(totalToday) : ''}</small></div>
+      <span className="chev">›</span>
+    </button>}
+    <TileGrid tiles={TILES} />
+    <AskBar />
     {(d.docs.length > 0 || d.maint.length > 0) && <div className="card">
       <h3 className="ih"><Icon n="alert" s={18} /> Alertas de flota</h3>
       <div className="list">{[...d.maint, ...d.docs].map(a => <button key={a.id} className="item" onClick={() => go(a.kind === 'documento' ? 'documentos/' + a.id : 'planes/' + a.id)}>

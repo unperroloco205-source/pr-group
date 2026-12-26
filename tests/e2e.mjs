@@ -290,8 +290,8 @@ await step(18, 'Comprobar permisos (operador limitado a HOWO 02)', async () => {
   assert(!nav.includes('Cobros'), 'Operador ve Cobros');
   const units = await page.locator('[data-testid=unit-filter] option').allInnerTexts();
   assert(units.length === 1 && units[0] === 'HOWO 02', 'Operador ve otras unidades: ' + units);
-  await go('cobranzas'); await page.waitForTimeout(300); assert((await text()).includes('Sin acceso'), 'Operador accede a cobranzas');
-  await go('reportes'); await page.waitForTimeout(300); assert((await text()).includes('Sin acceso'), 'Operador accede a reportes');
+  await go('cobranzas'); await page.waitForTimeout(300); assert(/sin acceso/i.test(await text()), 'Operador accede a cobranzas');
+  await go('reportes'); await page.waitForTimeout(300); assert(/sin acceso/i.test(await text()), 'Operador accede a reportes');
   await go('viajes'); await page.waitForTimeout(300);
   const t = await text(); assert(!t.includes('S/') && !t.includes('Constructora'), 'Operador ve importes o viajes de otra unidad: ' + t);
   await go('viajes/nuevo'); await page.waitForTimeout(300);
