@@ -82,7 +82,7 @@ export function UnitDetail({ id }: { id: string }) {
   const u = useLiveQuery(() => db.units.get(id), [id]);
   const p = useLiveQuery(() => unitProfit(id), [id]);
   if (!u) return null;
-  return <Page title={u.code} photo="viajes" actions={can('flota') && <button className="btn" onClick={() => go('unidades/editar/' + id)}>Editar</button>}>
+  return <Page title={u.code} photo="flota" actions={can('flota') && <button className="btn" onClick={() => go('unidades/editar/' + id)}>Editar</button>}>
     <div className="card">
       <p>{u.brand} {u.model} {u.year || ''} · Placa <b>{u.plate || '—'}</b> · {u.type || ''} {u.capacity ? u.capacity + ' m³' : ''}</p>
       <p>Horómetro: <b data-testid="unit-hm">{num(u.hourmeter)} h</b></p>

@@ -86,7 +86,7 @@ function Lock({ users }: { users: User[] }) {
         <b>Código verificado</b><small>Bienvenido, {u?.name.split(' ')[0]}</small>
       </div>}
       <LogoFull />
-      <h1 className="lock-title">Listo para <em>trabajar</em></h1>
+      <h1 className="lock-title">Listo para trabajar</h1>
       {users.length > 1 && <select value={u?.id} onChange={e => { setUid(e.target.value); setPin(''); }} aria-label="Usuario">
         {users.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>}
