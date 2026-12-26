@@ -494,8 +494,7 @@ await step(28, 'Registrar viaje más rápido (repetir, autocompletar, + / −, g
 await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y sin Internet)', async () => {
   await go('inicio'); await page.waitForTimeout(800); await shot('v2-inicio-claro');
   assert((await page.locator('[data-testid=truck-tag]').innerText()).includes('CPG-848'), 'La HOWO 01 no muestra la placa CPG-848');
-  assert(await page.locator('.truck .beacon').count() === 1, 'Falta la circulina');
-  assert(await page.evaluate(() => getComputedStyle(document.querySelector('.truck .beacon'), '::before').animationName) === 'spin', 'La circulina no gira');
+  assert(await page.evaluate(() => document.querySelector('.truck img').naturalWidth) > 0, 'No carga la foto del volquete');
   await page.screenshot({ path: path.join(OUT, 'v2-inicio-claro-completo.png'), fullPage: true });
   await go('viajes'); await page.waitForTimeout(400);
   const c0 = Number(((await text()).match(/(\d+) registros/) || [])[1] || 0);

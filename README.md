@@ -24,6 +24,8 @@ Funciona **sin Internet**: todos los datos se guardan en el propio celular o com
 | Inicio | «Te deben», vencido y por vencer; barra «Pregúntale al asistente»; botones grandes de colores; alarmas, alertas de flota, alquileres en curso y resumen del mes |
 | Diseño (v2.0) | Estilo holograma celeste con modo oscuro por defecto (botón sol/luna para modo claro); volquete HOWO en holograma con circulina girando; logo P&R GROUP INVERSIONES Y SERVICIOS S.A.C.; tipografía Montserrat |
 | Acceso | PIN con puntos que se iluminan; al acertar muestra «Código verificado · Bienvenido»; si falla, la tarjeta tiembla |
+| Rápido / Detallado | Arriba de cada formulario. Rápido muestra lo esencial con botones y valores ya usados; Detallado muestra todo. Se recuerda en cada equipo |
+| Historial de cambios | Dentro de cada registro: quién cambió qué, cuándo, antes y después |
 | Vista previa | Todo registro se revisa antes de guardar: Editar o Confirmar. El aviso dice si quedó solo en este equipo o si la nube ya lo confirmó. Lo que se deja a medias queda como borrador |
 | Estado de tus registros | Letrero del encabezado: qué falta subir, errores de cada registro, reintentar, borradores y cambios hechos en dos equipos que necesitan una decisión |
 | Repetir viaje | Botón ↻ en cada viaje, en Inicio (último viaje) y en el detalle: confirma y guarda con la fecha y hora actual; avisa si se guardó sin Internet |

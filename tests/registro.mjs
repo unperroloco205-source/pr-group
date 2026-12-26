@@ -157,8 +157,8 @@ await step('G14', 'El chofer registra cliente y viaje rápido, sin ver importes 
 });
 await step('G15', 'Gasto, combustible y mantenimiento casi solo con botones, sin Internet, y llegan al otro equipo y a los reportes', async () => {
   const { email, A, B } = await pair(); const p = A.page; const tap = (id, t) => p.locator(`#f-${id}`).locator('xpath=ancestor-or-self::*[contains(@class,"chip-in") or @role="radiogroup"][1]').getByRole(id === 'category' ? 'radio' : 'button', { name: t, exact: true }).click();
-  await A.go('gastos/nuevo'); await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert((await p.locator('.toast').innerText()).includes('categoría') || !(await p.locator('.confirm').count()), 'Guardó sin categoría');
-  await tap('category', 'Peajes'); await p.locator('#f-amount').fill('45'); await A.save();
+  await A.go('gastos/nuevo'); await p.locator('#f-amount').fill('45'); await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert((await p.locator('.toast').last().innerText()).includes('categoría'), 'Dejó pasar un gasto sin categoría');
+  await tap('category', 'Peajes'); await A.save();
   await A.ctx.setOffline(true); await A.go('gastos/nuevo'); await tap('category', 'Peajes'); await tap('amount', 'S/ 45.00');
   await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert((await p.locator('[data-testid=confirm-warn]').innerText()).includes('gasto igual'), 'No avisa del gasto repetido'); await confirm(p); await p.waitForTimeout(500);
   same((await A.all('expenses')).map(x => [x.category, x.description, x.amount, !!x.unitId]), [['Peajes', 'Peajes', 45, true], ['Peajes', 'Peajes', 45, true]], 'Gastos');

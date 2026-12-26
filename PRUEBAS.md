@@ -55,7 +55,7 @@ Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se
 
 - `tests/unit/`: contado ↔ crédito, papelera con deuda, copias vacías, alteradas o con archivos dañados, y avisos del chofer.
 - `tests/regresion.mjs`: varios equipos contra el emulador de Firebase. Comprueba que todos los equipos, la nube y un equipo nuevo terminan con los mismos datos aunque dos editen lo mismo, uno esté sin señal o se restaure una copia vieja.
-- `tests/registro.mjs`: registro rápido y trabajo sin conexión, con dos equipos contra el emulador (G1 a G14).
+- `tests/registro.mjs`: registro rápido y trabajo sin conexión, con dos equipos contra el emulador (G1 a G17).
 
 | Pedido | Prueba |
 |---|---|
@@ -67,6 +67,8 @@ Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se
 | Evitar duplicados | G2, G3, G4, G6, G13 |
 | Resolver conflictos | G7 a G11 |
 | No duplicar pagos | G6, G7 |
+| Registros con botones (gasto, combustible, mantenimiento, abono) y su efecto en reportes, horómetro y deudas | G15, G16 |
+| Modo rápido y detallado, obra, historial por registro | G17 |
 | Mostrar el estado real de la sincronización | G1, G4, G5, G12 |
 
 - Falta probar en un iPhone real.
