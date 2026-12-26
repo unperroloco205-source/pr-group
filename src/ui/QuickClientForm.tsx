@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { db, type Client } from '../db';
-import { save, uid } from '../data';
+import { alive, save, uid } from '../data';
 import { clientError, clientWarnings, findDuplicates } from '../logic/clients';
 import { F, Sheet, toast, useClients } from './kit';
 import { confirmSave, type PreviewRow } from './registro';
@@ -20,11 +20,13 @@ export function QuickClientForm({ onClose, onSaved }: { onClose: () => void; onS
     const err = clientError(f);
     if (err) return toast(err, 'bad');
     const data = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, String(v ?? '').trim()]).filter(([, v]) => v));
+    // se busca en la base y no en la lista de la pantalla, que en un equipo lento puede no haber cargado todavía
+    const same = findDuplicates(f, alive(await db.clients.toArray()));
     const r = await confirmSave({
       title: 'Cliente nuevo', done: 'Cliente guardado',
       rows: [['Nombre', data.name], ['Tipo', KIND[f.kind as keyof typeof KIND]], ...MORE.filter(([k]) => data[k]).map(([k, l]) => [l, data[k]] as PreviewRow)],
-      warn: [...dups.map(d => `Ya existe «${d.client.name}» (${d.why}).`), ...clientWarnings(f)],
-      ok: dups.length ? 'Es otro: guardar' : undefined,
+      warn: [...same.map(d => `Ya existe «${d.client.name}» (${d.why}).`), ...clientWarnings(f)],
+      ok: same.length ? 'Es otro: guardar' : undefined,
       note: 'Puedes completar los demás datos después, en Clientes.',
       run: async () => await db.clients.get(id) || await save('clients', { ...data, id, creditDays: 0 } as any),
     });

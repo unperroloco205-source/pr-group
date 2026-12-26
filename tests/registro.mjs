@@ -53,6 +53,10 @@ await step('G3', 'Aviso de cliente repetido: se puede usar el que ya existe o re
   await p.getByRole('button', { name: 'Usar este' }).click(); same(await p.locator('#f-clientId').inputValue(), c.id, 'No usó el existente');
   await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('CONSTRUCTORA ANDINA'); await p.locator('#qc-name').press('Enter');
   assert((await p.locator('[data-testid=confirm-warn]').innerText()).includes('Ya existe'), 'La vista previa no avisa'); await confirm(p);
+  // escribir y guardar antes de que la lista de clientes termine de cargar (equipo lento) también avisa
+  await p.evaluate(() => { document.querySelector('[data-testid=new-client]').click(); return new Promise(res => { const o = new MutationObserver(() => { const i = document.querySelector('#qc-name'); if (!i) return; o.disconnect();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'CONSTRUCTORA ANDINA'); i.dispatchEvent(new Event('input', { bubbles: true })); queueMicrotask(() => { i.form.requestSubmit(); res(); }); }); o.observe(document.body, { childList: true, subtree: true }); }); });
+  await p.locator('.confirm').waitFor(); assert(await p.locator('[data-testid=confirm-warn]').count(), 'Guardar muy rápido se salta el aviso de repetido'); await p.locator('[data-testid=confirm-edit]').click(); await p.locator('.sheet').getByRole('button', { name: 'Cancelar' }).click();
   same((await A.all('clients')).length, 2, 'Impidió registrar un cliente legítimo'); same((await A.all('trips')).length, 0, 'Enter guardó el viaje');
 });
 await step('G4', 'Sin Internet: cliente y viaje seguidos, cerrar y abrir la app, y sincronizar solo al volver, sin duplicar', async () => {
