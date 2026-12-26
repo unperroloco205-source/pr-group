@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="14 0 456 350" width="456" height="350" role="img" aria-label="P&amp;R GROUP">
 <defs>
  <linearGradient id="m" x1="0" y1="0" x2="1" y2="1">
-  <stop offset="0" stop-color="#eafdff"/><stop offset=".22" stop-color="#5ff0ff"/><stop offset=".42" stop-color="#0b9fbc"/>
-  <stop offset=".55" stop-color="#d2fbff"/><stop offset=".7" stop-color="#1fbcdb"/><stop offset=".88" stop-color="#067089"/><stop offset="1" stop-color="#8deffa"/>
+  <stop offset="0" stop-color="#fff6d6"/><stop offset=".22" stop-color="#ffd95a"/><stop offset=".42" stop-color="#c98a00"/>
+  <stop offset=".55" stop-color="#fff0b8"/><stop offset=".7" stop-color="#f5b301"/><stop offset=".88" stop-color="#8a5c00"/><stop offset="1" stop-color="#ffe48a"/>
  </linearGradient>
- <linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#03606f"/><stop offset="1" stop-color="#012a33"/></linearGradient>
+ <linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b4700"/><stop offset="1" stop-color="#2b1c00"/></linearGradient>
  <filter id="b" x="-6%" y="-6%" width="112%" height="112%">
   <feGaussianBlur in="SourceAlpha" stdDeviation="1.6" result="bl"/>
   <feSpecularLighting in="bl" surfaceScale="4" specularConstant="1" specularExponent="26" lighting-color="#ffffff" result="sp"><fePointLight x="-120" y="-200" z="160"/></feSpecularLighting>
@@ -14,8 +14,8 @@
  </filter>
  <filter id="g" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="7"/></filter>
 </defs>
-<path d="M313 75 L408 13 L408 334 L395 334 L395 32 L313 91 Z M237 137 L358 69 L358 165 L329 165 L329 97 L238 148 Z M417 122 L455 151 L455 334 L417 334 Z M140 164 L305 164 C352 164 385 184 385 216 C385 246 362 266 330 276 L310 280 L378 334 L298 334 L231 273 L300 271 C328 262 347 244 347 222 C347 203 334 193 312 193 L122 193 Z M93 236 L238 236 C252 236 258 226 262 212 L308 211 C296 236 284 266 250 266 L113 266 L70 334 L28 334 Z" fill="#00c8e6" opacity=".45" filter="url(#g)"/>
+<path d="M313 75 L408 13 L408 334 L395 334 L395 32 L313 91 Z M237 137 L358 69 L358 165 L329 165 L329 97 L238 148 Z M417 122 L455 151 L455 334 L417 334 Z M140 164 L305 164 C352 164 385 184 385 216 C385 246 362 266 330 276 L310 280 L378 334 L298 334 L231 273 L300 271 C328 262 347 244 347 222 C347 203 334 193 312 193 L122 193 Z M93 236 L238 236 C252 236 258 226 262 212 L308 211 C296 236 284 266 250 266 L113 266 L70 334 L28 334 Z" fill="#ffb400" opacity=".45" filter="url(#g)"/>
 <path d="M313 75 L408 13 L408 334 L395 334 L395 32 L313 91 Z M237 137 L358 69 L358 165 L329 165 L329 97 L238 148 Z M417 122 L455 151 L455 334 L417 334 Z M140 164 L305 164 C352 164 385 184 385 216 C385 246 362 266 330 276 L310 280 L378 334 L298 334 L231 273 L300 271 C328 262 347 244 347 222 C347 203 334 193 312 193 L122 193 Z M93 236 L238 236 C252 236 258 226 262 212 L308 211 C296 236 284 266 250 266 L113 266 L70 334 L28 334 Z" fill="url(#e)" transform="translate(2.6 3.4)"/>
 <path d="M313 75 L408 13 L408 334 L395 334 L395 32 L313 91 Z M237 137 L358 69 L358 165 L329 165 L329 97 L238 148 Z M417 122 L455 151 L455 334 L417 334 Z M140 164 L305 164 C352 164 385 184 385 216 C385 246 362 266 330 276 L310 280 L378 334 L298 334 L231 273 L300 271 C328 262 347 244 347 222 C347 203 334 193 312 193 L122 193 Z M93 236 L238 236 C252 236 258 226 262 212 L308 211 C296 236 284 266 250 266 L113 266 L70 334 L28 334 Z" fill="url(#m)" filter="url(#b)"/>
-<path d="M313 75 L408 13 L408 334 L395 334 L395 32 L313 91 Z M237 137 L358 69 L358 165 L329 165 L329 97 L238 148 Z M417 122 L455 151 L455 334 L417 334 Z M140 164 L305 164 C352 164 385 184 385 216 C385 246 362 266 330 276 L310 280 L378 334 L298 334 L231 273 L300 271 C328 262 347 244 347 222 C347 203 334 193 312 193 L122 193 Z M93 236 L238 236 C252 236 258 226 262 212 L308 211 C296 236 284 266 250 266 L113 266 L70 334 L28 334 Z" fill="none" stroke="#f2feff" stroke-opacity=".75" stroke-width=".8" stroke-linejoin="miter"/>
+<path d="M313 75 L408 13 L408 334 L395 334 L395 32 L313 91 Z M237 137 L358 69 L358 165 L329 165 L329 97 L238 148 Z M417 122 L455 151 L455 334 L417 334 Z M140 164 L305 164 C352 164 385 184 385 216 C385 246 362 266 330 276 L310 280 L378 334 L298 334 L231 273 L300 271 C328 262 347 244 347 222 C347 203 334 193 312 193 L122 193 Z M93 236 L238 236 C252 236 258 226 262 212 L308 211 C296 236 284 266 250 266 L113 266 L70 334 L28 334 Z" fill="none" stroke="#fff8e0" stroke-opacity=".75" stroke-width=".8" stroke-linejoin="miter"/>
 </svg>

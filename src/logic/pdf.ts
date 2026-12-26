@@ -18,23 +18,23 @@ export const DEFAULT_COMPANY: Company = {
   conditions: 'Precios en soles. Cotización sujeta a disponibilidad de la unidad. Forma de pago según acuerdo.',
 };
 
-const NAVY: [number, number, number] = [16, 42, 67];
-const ORANGE: [number, number, number] = [240, 128, 0];
+const INK: [number, number, number] = [21, 23, 26];
+const GOLD: [number, number, number] = [255, 194, 31];
 
 /** Logo vectorial P&R GROUP (si no hay logo propio cargado). */
 function drawLogo(doc: JsPDF, x: number, y: number) {
-  doc.setFillColor(...ORANGE); doc.roundedRect(x, y, 26, 26, 3, 3, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
+  doc.setFillColor(...GOLD); doc.roundedRect(x, y, 26, 26, 3, 3, 'F');
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
   doc.text('P&R', x + 13, y + 13, { align: 'center' });
   // volquete simple
   doc.setFillColor(255, 255, 255);
   doc.rect(x + 5, y + 16, 11, 4, 'F'); doc.rect(x + 16.5, y + 15, 5, 5, 'F');
-  doc.setFillColor(...NAVY); doc.circle(x + 8, y + 21.5, 1.6, 'F'); doc.circle(x + 19, y + 21.5, 1.6, 'F');
+  doc.setFillColor(...INK); doc.circle(x + 8, y + 21.5, 1.6, 'F'); doc.circle(x + 19, y + 21.5, 1.6, 'F');
 }
 
 function header(doc: JsPDF, c: Company, title: string, sub: string) {
   const W = doc.internal.pageSize.getWidth();
-  doc.setFillColor(...NAVY); doc.rect(0, 0, W, 38, 'F');
+  doc.setFillColor(...INK); doc.rect(0, 0, W, 38, 'F');
   if (c.logo) { try { doc.addImage(c.logo, 14, 6, 26, 26); } catch { drawLogo(doc, 14, 6); } }
   else drawLogo(doc, 14, 6);
   doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18);
@@ -55,7 +55,7 @@ export function quotePdf(q: Quote, c: Company, unit?: Unit): Blob {
   doc.setFontSize(10);
   const box = (x: number, w: number, title: string, lines: string[]) => {
     doc.setDrawColor(210); doc.setFillColor(246, 248, 250); doc.roundedRect(x, y, w, 30, 2, 2, 'FD');
-    doc.setFont('helvetica', 'bold'); doc.setTextColor(...ORANGE); doc.text(title, x + 4, y + 6);
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(122, 82, 0); doc.text(title, x + 4, y + 6);
     doc.setFont('helvetica', 'normal'); doc.setTextColor(20, 20, 20);
     lines.filter(Boolean).slice(0, 4).forEach((l, i) => doc.text(doc.splitTextToSize(l, w - 8)[0], x + 4, y + 12 + i * 5));
   };
@@ -72,7 +72,7 @@ export function quotePdf(q: Quote, c: Company, unit?: Unit): Blob {
   if (k.disc) body.push([`Descuento${q.discountType === 'porcentaje' ? ` (${q.discount}%)` : ''}`, '', '', '- ' + money(k.disc)]);
   autoTable(doc, {
     startY: y, head: [['Descripción', 'Cant.', 'P. unitario', 'Importe']], body,
-    headStyles: { fillColor: NAVY }, styles: { fontSize: 10, cellPadding: 3 },
+    headStyles: { fillColor: INK }, styles: { fontSize: 10, cellPadding: 3 },
     columnStyles: { 1: { halign: 'center', cellWidth: 18 }, 2: { halign: 'right', cellWidth: 32 }, 3: { halign: 'right', cellWidth: 32 } },
     margin: { left: 14, right: 14 },
   });
@@ -81,8 +81,8 @@ export function quotePdf(q: Quote, c: Company, unit?: Unit): Blob {
   if (q.igv) tot.push(['IGV (18%)', money(k.igv)]);
   doc.setFontSize(10);
   tot.forEach(([a, b]) => { doc.text(a, W - 60, y); doc.text(b, W - 14, y, { align: 'right' }); y += 6; });
-  doc.setFillColor(...ORANGE); doc.roundedRect(W - 90, y - 4, 76, 11, 2, 2, 'F');
-  doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+  doc.setFillColor(...GOLD); doc.roundedRect(W - 90, y - 4, 76, 11, 2, 2, 'F');
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
   doc.text('TOTAL', W - 86, y + 3.5); doc.text(money(k.total), W - 18, y + 3.5, { align: 'right' });
   doc.setTextColor(20, 20, 20); doc.setFont('helvetica', 'normal'); y += 18;
   const cond = q.conditions || c.conditions;
@@ -113,7 +113,7 @@ export function reportPdf(tables: ReportTable[], c: Company): Blob {
     autoTable(doc, {
       startY: y + 3, head: [t.columns], body: t.rows.map(r => r.map(fmt)),
       foot: t.totals ? [t.totals.map(fmt)] : undefined,
-      headStyles: { fillColor: NAVY }, footStyles: { fillColor: [230, 235, 240], textColor: 20, fontStyle: 'bold' },
+      headStyles: { fillColor: INK }, footStyles: { fillColor: [230, 235, 240], textColor: 20, fontStyle: 'bold' },
       styles: { fontSize: 8, cellPadding: 2 }, margin: { left: 14, right: 14 },
       columnStyles: Object.fromEntries((t.numeric || []).map(i => [i, { halign: 'right' }])),
     });
