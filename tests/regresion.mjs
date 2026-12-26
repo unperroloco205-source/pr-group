@@ -81,7 +81,7 @@ await step('F-06', 'Archivos pesados: el gasto sube aunque los archivos fallen, 
   const { email, A, B } = await pair();
   await A.ctx.setOffline(true); await A.go('documentos/nuevo'); await A.fill('name', 'PESADO');
   for (const n of [1, 2]) { await A.page.locator('input[type=file]').setInputFiles({ name: `f${n}.pdf`, mimeType: 'application/pdf', buffer: Buffer.alloc(7_000_000, 64 + n) }); await A.page.waitForTimeout(700); }
-  await A.save(); await A.go('gastos/nuevo'); await A.fill('description', 'PEAJE URGENTE'); await A.fill('amount', 12); await A.save();
+  await A.save(); await A.go('gastos/nuevo'); await A.seg('category', 'Peajes'); await A.fill('description', 'PEAJE URGENTE'); await A.fill('amount', 12); await A.save();
   let block = true; await A.page.route(/:8080\//, r => block && (r.request().postData() || '').includes('attachment_parts') ? r.abort() : r.continue());
   await A.ctx.setOffline(false); await A.page.waitForTimeout(6000);
   assert((await cloudRows(email, 'expenses')).some(e => e.description === 'PEAJE URGENTE'), 'El gasto no subió');
@@ -92,7 +92,7 @@ await step('F-06b', 'Lo que se guarda mientras suben archivos lentos no espera a
   const { email, A } = await pair();
   await A.page.route(/:8080\//, async r => { if ((r.request().postData() || '').includes('attachment_parts')) await new Promise(s => setTimeout(s, 3000)); await r.continue().catch(() => {}); });
   await A.go('documentos/nuevo'); await A.fill('name', 'LENTO'); await A.page.locator('input[type=file]').setInputFiles({ name: 'l.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(5_000_000, 65) }); await A.page.waitForTimeout(600); await A.save();
-  await A.page.waitForTimeout(5000); await A.go('gastos/nuevo'); await A.fill('description', 'DURANTE'); await A.fill('amount', 5); await A.save();
+  await A.page.waitForTimeout(5000); await A.go('gastos/nuevo'); await A.seg('category', 'Peajes'); await A.fill('description', 'DURANTE'); await A.fill('amount', 5); await A.save();
   await A.page.waitForTimeout(9000);
   assert((await cloudRows(email, 'expenses')).some(e => e.description === 'DURANTE'), 'El gasto esperó a los archivos');
   assert(!(await cloudRows(email, 'attachments')).length, 'La prueba no sirve: el archivo ya había terminado');

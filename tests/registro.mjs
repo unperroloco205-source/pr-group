@@ -155,4 +155,37 @@ await step('G14', 'El chofer registra cliente y viaje rápido, sin ver importes 
   await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert(!/S\/|Precio|Total/.test(await p.locator('.confirm').innerText()), 'Ve importes'); await confirm(p);
   same((await A.all('trips')).length, 1, 'Viajes'); assert(!/S\//.test(await panel(A)), 'El panel muestra importes');
 });
+await step('G15', 'Gasto, combustible y mantenimiento casi solo con botones, sin Internet, y llegan al otro equipo y a los reportes', async () => {
+  const { email, A, B } = await pair(); const p = A.page; const tap = (id, t) => p.locator(`#f-${id}`).locator('xpath=ancestor-or-self::*[contains(@class,"chip-in") or @role="radiogroup"][1]').getByRole(id === 'category' ? 'radio' : 'button', { name: t, exact: true }).click();
+  await A.go('gastos/nuevo'); await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert((await p.locator('.toast').innerText()).includes('categoría') || !(await p.locator('.confirm').count()), 'Guardó sin categoría');
+  await tap('category', 'Peajes'); await p.locator('#f-amount').fill('45'); await A.save();
+  await A.ctx.setOffline(true); await A.go('gastos/nuevo'); await tap('category', 'Peajes'); await tap('amount', 'S/ 45.00');
+  await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert((await p.locator('[data-testid=confirm-warn]').innerText()).includes('gasto igual'), 'No avisa del gasto repetido'); await confirm(p); await p.waitForTimeout(500);
+  same((await A.all('expenses')).map(x => [x.category, x.description, x.amount, !!x.unitId]), [['Peajes', 'Peajes', 45, true], ['Peajes', 'Peajes', 45, true]], 'Gastos');
+  await A.go('combustible/nuevo'); await p.locator('#f-gallons').fill('40'); await p.locator('#f-pricePerGallon').fill('16'); await p.locator('#f-hourmeter').fill('120'); await A.save();
+  await A.go('combustible/nuevo'); await tap('gallons', '40 gal'); await tap('pricePerGallon', 'S/ 16.00'); await p.locator('#f-hourmeter').fill('90'); await p.screenshot({ path: path.join(OUT, 'combustible.png') });
+  await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert((await p.locator('[data-testid=confirm-warn]').innerText()).includes('menor que la última lectura'), 'No avisa del horómetro'); await p.locator('[data-testid=confirm-edit]').click(); await p.locator('#f-hourmeter').fill('130'); await A.save();
+  await A.go('mantenimiento/nuevo'); await tap('description', 'Engrase'); await tap('hourmeter', 'Última lectura: 130 h'); await p.locator('#f-cost').fill('80'); await p.screenshot({ path: path.join(OUT, 'mantenimiento.png') }); await A.save();
+  const m = (await A.all('maintenance'))[0]; same([m.description, m.hourmeter, m.cost, m.kind, m.status], ['Engrase', 130, 80, 'preventivo', 'realizado'], 'Mantenimiento');
+  await A.ctx.setOffline(false); await A.sync(); await B.sync();
+  same([(await B.all('expenses')).length, (await B.all('fuel')).map(x => x.total), (await B.all('maintenance')).length, (await B.all('units'))[0].hourmeter], [2, [640, 640], 1, 130], 'En B');
+  await B.go('reportes'); await B.page.waitForTimeout(900); assert((await B.text()).includes('1,450.00'), 'El reporte no suma gastos (90), combustible (1280) y mantenimiento (80)');
+  await allEqual(email, A, B);
+});
+await step('G16', 'Abono con botones: todo el saldo, medio de pago y vista previa; la deuda queda pagada', async () => {
+  const A = await device('A'); const p = A.page; const c = await A.client('CLIENTE QA'); const t = await A.trip(c.id, 'UNO', 300);
+  await debt(A, t.receivableId); await p.getByRole('button', { name: 'Registrar abono' }).click(); await p.getByRole('button', { name: /La mitad/ }).click(); await p.locator('#f-method [data-v=Yape]').click(); await p.waitForTimeout(400); await p.screenshot({ path: path.join(OUT, 'abono.png') });
+  await p.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); same((await A.all('payments')).length, 0, 'Guardó sin confirmar'); await confirm(p); await p.waitForTimeout(400);
+  await p.getByRole('button', { name: 'Registrar abono' }).click(); await p.getByRole('button', { name: /Todo el saldo/ }).click(); await p.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); await confirm(p); await p.waitForTimeout(400);
+  same((await A.all('payments')).map(x => [x.amount, x.method]).sort(), [[150, 'Efectivo'], [150, 'Yape']], 'Abonos'); same(await p.locator('[data-testid=balance]').innerText(), 'S/ 0.00', 'Saldo');
+});
+await step('G17', 'Modo rápido o detallado: se recuerda y no pierde lo escrito; la obra se elige; el historial dice quién cambió qué', async () => {
+  const A = await device('A'); const p = A.page; const c = await A.client('CLIENTE QA'); await A.go('clientes/' + c.id); await A.fill('obra', 'OBRA NORTE'); await A.save();
+  await A.go('viajes/nuevo'); await p.locator('#f-clientId').selectOption(c.id); await p.locator('#f-unitPrice').fill('300'); same(await p.locator('#f-origin').isVisible(), false, 'El modo rápido muestra todo');
+  await p.locator('[data-testid=form-mode]').getByRole('radio', { name: 'Detallado' }).click(); same([await p.locator('#f-origin').isVisible(), await p.locator('#f-unitPrice').inputValue(), await p.locator('#f-obra').inputValue()], [true, '300', 'OBRA NORTE'], 'Modo detallado');
+  await A.save(); await p.reload(); await A.login(); const t = (await A.all('trips'))[0];
+  await A.go('viajes/nuevo'); same(await p.locator('#f-origin').isVisible(), true, 'No recordó el modo'); await p.getByRole('button', { name: 'OBRA NORTE', exact: true }).click(); same(await p.locator('#f-obra').inputValue(), 'OBRA NORTE', 'Obra');
+  await A.price(t.id, 350); await A.go('viajes/' + t.id); await p.locator('[data-testid=history] summary').click(); await p.waitForTimeout(300);
+  const h = await p.locator('[data-testid=history]').innerText(); assert(h.includes('S/ 300.00 → S/ 350.00') && h.includes('Dueño') && h.includes('Creado'), 'Historial: ' + h);
+});
 await finish();

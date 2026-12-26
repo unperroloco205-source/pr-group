@@ -4,7 +4,7 @@ import { db, type Receivable, type Trip, type Client } from '../db';
 import { alive, getSetting, remove, save, uid } from '../data';
 import { Attachments, Badge, Empty, F, Kpi, Page, Search, Sheet, ask, byUnit, go, toast, useClientName, useUnitFilter, useUnitName, useForm, WaButton } from '../ui/kit';
 import { SyncStatus, confirmSave, type PreviewRow } from '../ui/registro';
-import { CrudForm, type Fd } from './crud';
+import { CrudForm, MoreInfo, Pick, useFormMode, type Fd } from './crud';
 import { addDays, fdate, fdatetime, fdt, money, nowTime, round2, today } from '../logic/format';
 import { allocate, info, oldestFirst, schedule, STATUS_LABEL, type RStatus, type RInfo } from '../logic/receivables';
 import { registerPayments, tripTitle } from '../logic/ops';
@@ -196,14 +196,36 @@ export function ClientAccount({ clientId }: { clientId: string }) {
 
 const METHODS = ['Efectivo', 'Transferencia', 'Yape', 'Plin', 'Depósito', 'Cheque', 'Otro'];
 const payRows = (f: any, name: string, amt: number, left: number): PreviewRow[] => [['Cliente', name], ['Monto', money(amt)], ['Medio de pago', f.method], ['Fecha y hora', fdt(f.date, f.time)],
-  ...(f.reference ? [['Referencia', f.reference] as PreviewRow] : []), ...(f.attachmentIds?.length ? [['Comprobante', `${f.attachmentIds.length} archivo(s)`] as PreviewRow] : []), ['Saldo después del abono', money(left)]];
+  ...(f.reference ? [['Referencia', f.reference] as PreviewRow] : []), ...(f.attachmentIds?.length ? [['Comprobante', `${f.attachmentIds.length} archivo(s)`] as PreviewRow] : []), ...(f.notes?.trim() ? [['Notas', f.notes.trim()] as PreviewRow] : []), ['Saldo después del abono', money(left)]];
 const paid = (repeated: boolean, msg: string) => repeated ? 'Este abono ya estaba guardado: no se cobró dos veces. Sigue' : msg;
+
+/** Lo esencial de un abono con botones: monto y medio de pago. Lo demás se llena solo o es opcional. */
+function PayFields({ form, max, testid }: { form: ReturnType<typeof useForm<any>>; max: number; testid?: string }) {
+  const { f, set, txt, numb } = form;
+  const [full, modeBar] = useFormMode();
+  const half = round2(max / 2);
+  return <>
+    {modeBar}
+    <F label="Monto (S/)" forId="f-amount"><div className="chip-in"><input {...numb('amount')} autoFocus required data-testid={testid} />
+      <div className="chips mat">{([[max, 'Todo el saldo'], [half, 'La mitad']] as [number, string][]).map(([v, l]) => <button type="button" key={l} className={f.amount === v ? 'on' : ''} onClick={() => set('amount', v)}>{l} · {money(v)}</button>)}</div></div></F>
+    <F label="Medio de pago" group><Pick id="f-method" label="Medio de pago" value={f.method} opts={METHODS.map(m => [m, m])} onChange={v => set('method', v)} /></F>
+    <MoreInfo full={full} summary={[f.date === today() ? 'Hoy' : fdate(f.date), f.time].filter(Boolean).join(' · ')}>
+      <div className="grid">
+        <F label="Fecha"><input type="date" {...txt('date')} required /></F>
+        <F label="Hora"><input type="time" {...txt('time')} /></F>
+        <F label="N° operación / referencia"><input {...txt('reference')} /></F>
+        <F label="Notas" wide><textarea rows={2} {...txt('notes')} /></F>
+      </div>
+      <Attachments ids={f.attachmentIds} onChange={ids => set('attachmentIds', ids)} label="Comprobante" ownerType="payment" />
+    </MoreInfo>
+  </>;
+}
 
 /** Abono a la cuenta del cliente: se reparte desde la deuda más antigua. */
 function AccountPaySheet({ name, open, all, onClose }: { name: string; open: Row[]; all?: boolean; onClose: () => void }) {
   const total = round2(open.reduce((s, x) => s + x.i.balance, 0));
   const trips = useTripMap();
-  const { f, txt, numb, set } = useForm<any>({ date: today(), time: nowTime(), amount: all ? total : '', method: 'Efectivo', reference: '', attachmentIds: [] });
+  const form = useForm<any>({ date: today(), time: nowTime(), amount: all ? total : '', method: 'Efectivo', reference: '', attachmentIds: [], notes: '' }), { f } = form;
   const [opId] = useState(uid); // identifica este cobro: repetirlo no registra otro abono
   const amt = round2(Number(f.amount) || 0);
   const plan = allocate(Math.min(amt, total), open.map(x => ({ r: x.r, balance: x.i.balance })));
@@ -216,28 +238,21 @@ function AccountPaySheet({ name, open, all, onClose }: { name: string; open: Row
       const full = plan.filter(p => p.full).length;
       const r = await confirmSave({
         title: 'Registrar abono a la cuenta', rows: payRows(f, name, amt, round2(total - amt)), note: `Cubre ${plan.length} deuda(s) desde la más antigua; ${full} quedan pagadas.`,
-        run: () => registerPayments(opId, plan.map(p => ({ receivableId: p.r.id, amount: p.amount })), { date: f.date, time: f.time, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds, notes: 'Abono a la cuenta', group: 'acc-' + opId } as any),
+        run: () => registerPayments(opId, plan.map(p => ({ receivableId: p.r.id, amount: p.amount })), { date: f.date, time: f.time, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds, notes: ['Abono a la cuenta', f.notes?.trim()].filter(Boolean).join(' · '), group: 'acc-' + opId } as any),
         done: x => paid(x.repeated, `Abono de ${money(amt)} guardado`),
       });
       if (r) onClose();
     }}>
-      <div className="grid">
-        <F label="Monto (S/)"><input {...numb('amount')} autoFocus required data-testid="acc-amount" /></F>
-        <F label="Fecha"><input type="date" {...txt('date')} required /></F>
-        <F label="Hora"><input type="time" {...txt('time')} /></F>
-        <F label="Medio de pago"><select {...txt('method')}>{METHODS.map(m => <option key={m}>{m}</option>)}</select></F>
-        <F label="N° operación / referencia"><input {...txt('reference')} /></F>
-      </div>
+      <PayFields form={form} max={total} testid="acc-amount" />
       {plan.length > 0 && <div className="alloc" data-testid="acc-plan"><span>Se aplicará así:</span>
         {plan.map(p => <div key={p.r.id}><small>{debtTitle(p.r, trips)} · {debtSub(p.r, trips)}</small><b>{money(p.amount)}{p.full ? ' ✓' : ''}</b></div>)}</div>}
-      <Attachments ids={f.attachmentIds} onChange={ids => set('attachmentIds', ids)} label="Comprobante" ownerType="payment" />
       <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button className="btn primary" type="submit" data-testid="acc-save">Guardar abono</button></div>
     </form>
   </Sheet>;
 }
 
 function PaymentSheet({ row, onClose, full }: { row: Row; onClose: () => void; full?: boolean }) {
-  const { f, txt, numb, set } = useForm<any>({ date: today(), time: nowTime(), amount: full ? row.i.balance : '', method: 'Efectivo', reference: '', attachmentIds: [] });
+  const form = useForm<any>({ date: today(), time: nowTime(), amount: full ? row.i.balance : '', method: 'Efectivo', reference: '', attachmentIds: [], notes: '' }), { f } = form;
   const [opId] = useState(uid); // identifica este cobro: repetirlo no registra otro abono
   return <Sheet title={full ? 'Marcar como pagado' : 'Registrar abono'} onClose={onClose}>
     <p className="muted">Saldo actual: <b>{money(row.i.balance)}</b></p>
@@ -248,19 +263,12 @@ function PaymentSheet({ row, onClose, full }: { row: Row; onClose: () => void; f
       if (amt > row.i.balance + 0.001) return toast(`El abono no puede superar el saldo (${money(row.i.balance)})`, 'bad');
       const r = await confirmSave({
         title: full ? 'Marcar como pagado' : 'Registrar abono', rows: payRows(f, (await db.clients.get(row.r.clientId))?.name || '—', amt, round2(row.i.balance - amt)),
-        run: () => registerPayments(opId, [{ receivableId: row.r.id, amount: amt }], { date: f.date, time: f.time, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds }),
+        run: () => registerPayments(opId, [{ receivableId: row.r.id, amount: amt }], { date: f.date, time: f.time, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds, notes: f.notes?.trim() || undefined }),
         done: x => paid(x.repeated, `Abono de ${money(amt)} guardado`),
       });
       if (r) onClose();
     }}>
-      <div className="grid">
-        <F label="Monto (S/)"><input {...numb('amount')} autoFocus required /></F>
-        <F label="Fecha"><input type="date" {...txt('date')} required /></F>
-        <F label="Hora"><input type="time" {...txt('time')} /></F>
-        <F label="Medio de pago"><select {...txt('method')}>{METHODS.map(m => <option key={m}>{m}</option>)}</select></F>
-        <F label="N° operación / referencia"><input {...txt('reference')} /></F>
-      </div>
-      <Attachments ids={f.attachmentIds} onChange={ids => set('attachmentIds', ids)} label="Comprobante" ownerType="payment" />
+      <PayFields form={form} max={row.i.balance} />
       <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button><button className="btn primary" type="submit">Guardar</button></div>
     </form>
   </Sheet>;

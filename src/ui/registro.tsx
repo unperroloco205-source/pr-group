@@ -193,21 +193,41 @@ export function PendingOperations({ onClose }: { onClose: () => void }) {
 
 // ================= CAMBIOS HECHOS EN DOS EQUIPOS =================
 const FIELD: Record<string, string> = {
+  notes: 'Notas', obra: 'Obra', origin: 'Origen', destination: 'Destino', material: 'Material', operator: 'Chofer', address: 'Dirección', contact: 'Contacto', provider: 'Proveedor', receipt: 'Comprobante', station: 'Grifo', workshop: 'Taller', leftover: 'Sobrante', time: 'Hora', hourStart: 'Horómetro inicial', hourEnd: 'Horómetro final', value: 'Lectura',
   name: 'Nombre', ruc: 'RUC / DNI', kind: 'Tipo', phone: 'Teléfono', whatsapp: 'WhatsApp', creditDays: 'Días de crédito', unitPrice: 'Precio por viaje', total: 'Total', trips: 'N° de viajes',
   amount: 'Importe', dueDate: 'Fecha de pago', issueDate: 'Fecha de generación', date: 'Fecha', payMode: 'Forma de pago', clientId: 'Cliente', unitId: 'Unidad', deletedAt: 'Eliminado', rate: 'Tarifa', quantity: 'Cantidad',
   description: 'Concepto', status: 'Estado', method: 'Medio de pago', reference: 'Referencia', gallons: 'Galones', pricePerGallon: 'Precio por galón', cost: 'Costo', category: 'Categoría', discount: 'Descuento', extras: 'Adicionales', startDate: 'Inicio', endDate: 'Fin', subtotal: 'Subtotal', hourmeter: 'Horómetro',
 };
 const MONEY = ['unitPrice', 'total', 'amount', 'rate', 'pricePerGallon', 'cost', 'subtotal'];
 
-function ConflictCard({ c, name }: { c: Conflict; name: string }) {
+/** Valor de un campo como lo lee una persona. */
+function useShown() {
   const cn = useClientName(), un = useUnitName();
+  return (k: string, v: any): string => k === 'deletedAt' ? (v ? 'Sí' : 'No') : v === undefined || v === null || v === '' ? '—' : k === 'clientId' ? cn(v) : k === 'unitId' ? un(v) : k === 'payMode' ? (v === 'contado' ? 'Al contado' : 'A crédito')
+    : typeof v === 'number' && MONEY.includes(k) ? money(v) : /^\d{4}-\d\d-\d\d$/.test(v) ? fdate(v) : typeof v === 'object' ? 'varios datos' : String(v);
+}
+
+/** Quién cambió qué en un registro, y cuándo. Se consulta también sin conexión. */
+export function RecordHistory({ id }: { id: string }) {
+  const show = useShown();
+  const [open, setOpen] = useState(false);
+  const rows = useLiveQuery(async () => open ? (await db.audit.where('recordId').equals(id).toArray()).sort((a, b) => b.at - a.at) : [], [id, open]) || [];
+  const seen = (k: string) => FIELD[k] && (can('precios') || !MONEY.includes(k) && !['discount', 'extras', 'payMode'].includes(k));
+  return <details className="more" data-testid="history" onToggle={e => setOpen(e.currentTarget.open)}><summary>Historial de cambios</summary>
+    {open && !rows.length && <p className="muted small">Sin cambios anotados.</p>}
+    <ul className="timeline">{rows.map(a => <li key={a.id}><b>{ACTION[a.action] || a.action}</b> · {fdatetime(a.at)}{a.userName ? ' · ' + a.userName : ''}
+      {a.action !== 'crear' && Object.entries(a.changes || {}).filter(([k]) => seen(k)).map(([k, [was, now]]) => <small key={k}>{FIELD[k]}: {show(k, was)} → {show(k, now)}</small>)}</li>)}</ul>
+  </details>;
+}
+const ACTION: Record<string, string> = { crear: 'Creado', editar: 'Modificado', eliminar: 'Eliminado', restaurar: 'Recuperado', importar: 'Restaurado de una copia' };
+
+function ConflictCard({ c, name }: { c: Conflict; name: string }) {
+  const show = useShown();
   const users = useLiveQuery(() => db.users.toArray()) || [];
   const live = useLiveQuery(async () => new Map(await Promise.all(c.items.map(async i => [i.id, await db.table(i.t).get(i.id)] as [string, any]))), [c.id]);
   const [busy, setBusy] = useState(false);
   if (!live) return null;
   const who = (id?: string) => users.find(u => u.id === id)?.name || 'otro equipo';
-  const show = (k: string, v: any) => k === 'deletedAt' ? (v ? 'Sí' : 'No') : v === undefined || v === null || v === '' ? '—' : k === 'clientId' ? cn(v) : k === 'unitId' ? un(v) : k === 'payMode' ? (v === 'contado' ? 'Al contado' : 'A crédito')
-    : typeof v === 'number' && MONEY.includes(k) ? money(v) : /^\d{4}-\d\d-\d\d$/.test(v) ? fdate(v) : typeof v === 'object' ? 'varios datos' : String(v);
   const decide = async (choice: string, msg: string) => {
     if (busy) return; setBusy(true);
     try { const e = await resolveConflict(c.id, choice); toast(e || msg, e ? 'bad' : 'ok'); } catch (e: any) { toast('No se guardó: ' + e.message, 'bad'); } finally { setBusy(false); }

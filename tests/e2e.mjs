@@ -116,7 +116,7 @@ await step(4, 'Programar alarmas (−3, 0, 1, 3, 7, 15 y personalizadas)', async
 await step(5, 'Registrar abonos parciales', async () => {
   await page.getByRole('button', { name: 'Registrar abono' }).click();
   await page.locator('#f-amount').fill('100');
-  await page.locator('#f-method').selectOption('Yape'); await page.locator('#f-reference').fill('OP-123');
+  await sel('method', 'Yape'); await fill('reference', 'OP-123');
   await page.locator('.sheet input[type=file]').setInputFiles({ name: 'voucher.png', mimeType: 'image/png', buffer: fs.readFileSync(new URL('../public/icon-192.png', import.meta.url)) });
   await page.waitForTimeout(600);
   await page.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); await confirm();
@@ -149,7 +149,7 @@ await step(7, 'Registrar combustible y sobrantes (consumo gal/h)', async () => {
 
 await step(8, 'Registrar mantenimiento con horómetro', async () => {
   await go('mantenimiento/nuevo'); await fill('hourmeter', 120); await fill('description', 'Cambio de aceite y filtros');
-  await page.locator('#f-planId').selectOption({ index: 1 }); await fill('cost', 650); await save();
+  await page.locator('#f-planId button').nth(1).click(); await fill('cost', 650); await save();
   await go('mantenimiento'); await page.waitForTimeout(300);
   const t = await text(); assert(t.includes('Cambio de aceite y filtros') && t.includes('120 h'), 'Mantenimiento no listado');
   assert(t.includes('próximo a 370 h'), 'Plan no reiniciado con horómetro 120: ' + t.slice(0, 500));

@@ -32,3 +32,8 @@
 .draft-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 1px solid var(--line); background: var(--soft); border-radius: 14px; padding: 10px 12px; margin-bottom: 14px; }
 .draft-bar span { flex: 1 1 180px; } .draft-bar small { display: block; color: var(--muted); }
 details.more > summary small { color: var(--muted); font-weight: 400; margin-left: auto; text-align: right; }
+.form-mode { margin: 0 0 12px; }
+.more-full > h3 { margin: 16px 0 8px; font-size: 15px; }
+.chips.mat[role=radiogroup] button { min-height: 44px; }
+.chips.mat { margin-bottom: 0; }
+.timeline small { display: block; color: var(--muted); }

@@ -112,7 +112,7 @@ export interface HourLog extends Base { unitId: string; date: string; time?: str
 
 export interface Expense extends Base {
   unitId: string; /** 'general' = gasto general de empresa */ date: string; time?: string; category: string;
-  description: string; amount: number; provider?: string; receipt?: string; obra?: string; attachmentIds?: string[];
+  description: string; amount: number; provider?: string; receipt?: string; obra?: string; attachmentIds?: string[]; notes?: string;
 }
 
 export interface Doc extends Base {

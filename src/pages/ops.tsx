@@ -6,7 +6,7 @@ import { Badge, Empty, F, Page, Search, Sheet, WaButton, byUnit, go, useClientNa
 import { Icon } from '../ui/icons';
 import { SyncStatus, confirmSave } from '../ui/registro';
 import { clientError, clientWarnings, findDuplicates, repeatedIds } from '../logic/clients';
-import { CrudForm, previewRows, type Fd } from './crud';
+import { CrudForm, known, useObras, useRecent, previewRows, type Fd } from './crud';
 import { addDays, dtKey, fdate, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
 import { deleteOperation, saveOperation, saveTrips, OP_TABLES, tripTitle, MATERIALS, MODE_LABEL } from '../logic/ops';
 import { info, STATUS_LABEL, type RInfo } from '../logic/receivables';
@@ -243,7 +243,7 @@ export const tripSchema: Fd[] = [
   { k: 'clientId', l: 'Cliente', t: 'client', req: true, wide: true },
   { k: 'material', l: 'Material', t: 'chips', o: MATERIALS, wide: true },
   { k: 'trips', l: 'N° de viajes', t: 'stepper', req: true, hint: f => !f.id && Number(f.trips) > 1 ? `Se guardarán ${f.trips} viajes individuales, cada uno con su propia deuda.` : '' },
-  { k: 'unitPrice', l: 'Precio por viaje (S/)', t: 'number', perm: 'precios' },
+  { k: 'unitPrice', l: 'Precio por viaje (S/)', t: 'chipnum', perm: 'precios' },
   { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios', hint: priceHint },
   { k: 'payMode', l: 'Forma de pago', t: 'seg', o: [['credito', 'A crédito'], ['contado', 'Pagado al contado']], perm: 'precios' },
   { k: 'date', l: 'Fecha', t: 'date', req: true, adv: true },
@@ -252,7 +252,7 @@ export const tripSchema: Fd[] = [
   { k: 'origin', l: 'Origen', adv: true },
   { k: 'destination', l: 'Destino', adv: true },
   { k: 'dueDate', l: 'Fecha acordada de pago', t: 'date', perm: 'precios', adv: true, show: f => f.payMode === 'credito', hint: 'Vacío = según días de crédito del cliente' },
-  { k: 'obra', l: 'Obra / proyecto', adv: true },
+  { k: 'obra', l: 'Obra / proyecto', t: 'chips', adv: true },
   { k: 'quantity', l: 'Cantidad (m³ / ton)', t: 'number', adv: true },
   { k: 'operator', l: 'Operador / chofer', adv: true },
   { k: 'hourStart', l: 'Horómetro inicial', t: 'number', adv: true },
@@ -278,9 +278,10 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
   const clients = useClients();
   const cn = useClientName(); const un = useUnitName();
   const freq = useFrequent();
+  const obras = useObras(), past = useRecent('trips');
   const [lastClient, setLastClient] = useState<string>(prefill?.clientId || '');
   const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', material: 'Desmonte', ...base });
-  return <CrudForm table="trips" id={id} title="Viaje" schema={tripSchema}
+  return <CrudForm table="trips" id={id} title="Viaje" schema={tripSchema} sug={{ obra: obras, unitPrice: f => known(past.filter(t => t.clientId === f.clientId), 'unitPrice', 3).map(v => [v, money(Number(v))]) }}
     defaults={fresh(prefill || {})}
     compute={f => {
       const c: any = { total: round2((Number(f.trips) || 0) * (Number(f.unitPrice) || 0)) };
@@ -341,12 +342,12 @@ export function Rentals() {
 export const rentalSchema: Fd[] = [
   { k: 'clientId', l: 'Cliente', t: 'client', req: true, wide: true },
   { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
-  { k: 'obra', l: 'Obra / proyecto' },
+  { k: 'obra', l: 'Obra / proyecto', t: 'chips' },
   { k: 'startDate', l: 'Fecha de inicio', t: 'date', req: true },
   { k: 'startTime', l: 'Hora de inicio', t: 'time', req: true },
   { k: 'endDate', l: 'Fecha de fin', t: 'date' },
   { k: 'endTime', l: 'Hora de fin', t: 'time' },
-  { k: 'mode', l: 'Tarifa por', t: 'select', o: [['hora', 'Hora'], ['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['personalizada', 'Personalizada']] },
+  { k: 'mode', l: 'Tarifa por', t: 'pick', o: [['hora', 'Hora'], ['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes'], ['personalizada', 'Personalizada']] },
   { k: 'hmStart', l: 'Horómetro inicial', t: 'number' },
   { k: 'hmEnd', l: 'Horómetro final', t: 'number' },
   { k: 'quantity', l: 'Cantidad (horas/días/semanas)', t: 'number', hint: f => f.mode === 'hora' && f.hmEnd && f.hmStart ? 'Calculado por horómetro' : '' },
@@ -362,7 +363,8 @@ export const rentalSchema: Fd[] = [
 ];
 
 export function RentalForm({ id, prefill }: { id?: string; prefill?: any }) {
-  return <CrudForm table="rentals" id={id} title="Alquiler" schema={rentalSchema}
+  const obras = useObras();
+  return <CrudForm table="rentals" id={id} title="Alquiler" schema={rentalSchema} sug={{ obra: obras }}
     defaults={{ startDate: today(), startTime: nowTime(), mode: 'hora', quantity: 0, rate: 0, extras: 0, discount: 0, total: 0, status: 'activo', payMode: 'credito', ...prefill }}
     compute={f => {
       const qty = f.mode === 'hora' && f.hmEnd && f.hmStart && f.hmEnd > f.hmStart ? round2(f.hmEnd - f.hmStart) : f.quantity;

@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type DataTable, type MaintPlan } from '../db';
+import { db, type DataTable, type MaintPlan, type Unit } from '../db';
 import { alive, can, save } from '../data';
 import { Badge, Empty, Page, Search, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
 import { SyncStatus } from '../ui/registro';
 import { Icon } from '../ui/icons';
-import { CrudForm, type Fd } from './crud';
+import { CrudForm, known, useObras, useRecent, type Fd } from './crud';
 import { dtKey, fdate, fdt, money, num, nowTime, round2, today } from '../logic/format';
 import { docAlerts, fuelStats, logHourmeter, planStatus } from '../logic/ops';
 import { unitProfit } from './reports';
@@ -112,21 +112,34 @@ export function FuelList() {
     </div>}
     render={(r: any) => { const s = stats.find(x => x.id === r.id); return { t: `${num(r.gallons)} gal · ${un(r.unitId)}`, s: `${fdt(r.date, r.time)}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.leftover != null && r.leftover !== '' ? ' · sobrante ' + num(r.leftover) + ' gal' : ''}${s?.gph ? ' · ' + num(s.gph) + ' gal/h' : ''}${r.station ? ' · ' + r.station : ''}`, r: can('precios') && <b>{money(r.total)}</b> }; }} />;
 }
-const fuelSchema: Fd[] = [
-  { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
-  { k: 'hourmeter', l: 'Horómetro al cargar', t: 'number' },
-  { k: 'leftover', l: 'Sobrante en tanque antes de cargar (gal)', t: 'number', hint: 'Sirve para calcular el consumo real' },
-  { k: 'gallons', l: 'Galones cargados', t: 'number', req: true },
-  { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'number', perm: 'precios' },
-  { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios' },
-  { k: 'station', l: 'Grifo / proveedor', adv: true }, { k: 'receipt', l: 'N° comprobante', adv: true },
-  { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
-];
+const soles = (vs: string[]) => vs.map(v => [v, money(Number(v))] as [string, string]);
+/** Fecha, hora y unidad que se llenaron solas, a la vista aunque estén plegadas. */
+const when = (un: (id?: string) => string) => (f: any) => [f.date === today() ? 'Hoy' : fdate(f.date), f.time, f.unitId === 'general' ? 'General' : un(f.unitId)].filter(x => x && x !== '—').join(' · ');
+/** Con varias unidades se elige siempre; con una sola ya se sabe cuál es. */
+const unitAdv = (n: number) => n < 2;
+const hmHint = (units: Unit[]) => (f: any) => { const u = units.find(x => x.id === f.unitId); return u?.hourmeter ? `Última lectura: ${num(u.hourmeter)} h` : ''; };
+const hmWarn = (units: Unit[], f: any, id?: string) => { const u = units.find(x => x.id === f.unitId); return !id && f.hourmeter && u && f.hourmeter < u.hourmeter ? [`El horómetro (${num(f.hourmeter)} h) es menor que la última lectura (${num(u.hourmeter)} h).`] : []; };
+
 export function FuelForm({ id }: { id?: string }) {
-  return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={fuelSchema} defaults={{ date: today(), time: nowTime(), gallons: '', pricePerGallon: '', total: 0 }}
+  const units = useUnits(), un = useUnitName(), past = useRecent('fuel');
+  const schema: Fd[] = [
+    { k: 'unitId', l: 'Unidad', t: 'unit', req: true, adv: unitAdv(units.length) },
+    { k: 'gallons', l: 'Galones cargados', t: 'chipnum', req: true, o: known(past, 'gallons', 4).map(v => [v, num(Number(v)) + ' gal']) },
+    { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'chipnum', perm: 'precios', o: soles(known(past, 'pricePerGallon', 3)) },
+    { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios' },
+    { k: 'hourmeter', l: 'Horómetro al cargar', t: 'number', hint: hmHint(units) },
+    { k: 'leftover', l: 'Sobrante en tanque antes de cargar (gal)', t: 'number', hint: 'Sirve para calcular el consumo real' },
+    { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' },
+    { k: 'date', l: 'Fecha', t: 'date', req: true, adv: true }, { k: 'time', l: 'Hora', t: 'time', req: true, adv: true },
+    { k: 'station', l: 'Grifo / proveedor', t: 'chips', adv: true, o: known(past, 'station') }, { k: 'receipt', l: 'N° comprobante', adv: true },
+    { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
+  ];
+  return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={schema} defaults={{ date: today(), time: nowTime(), gallons: '', pricePerGallon: '', total: 0 }}
     compute={f => ({ total: round2((Number(f.gallons) || 0) * (Number(f.pricePerGallon) || 0)) })}
     validate={f => !(Number(f.gallons) > 0) ? 'Ingresa los galones' : null}
-    done={() => 'Carga de combustible guardada'}
+    summary={when(un)} done={() => 'Carga de combustible guardada'}
+    warn={f => [...hmWarn(units, f, id), ...(can('precios') && !(Number(f.total) > 0) ? ['El precio está en cero: no sumará como gasto.'] : []),
+      ...(!id && past.some(x => x.unitId === f.unitId && x.date === f.date && x.gallons === f.gallons) ? ['Ya registraste una carga igual ese día.'] : [])]}
     onSave={async (f, opId) => { await save('fuel', { ...f, id: f.id || opId }); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible', undefined, f.time); }} />;
 }
 
@@ -150,21 +163,27 @@ export function MaintList() {
     render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.kind}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.workshop ? ' · ' + r.workshop : ''}`, r: <>{can('precios') && <b>{money(r.cost)}</b>}<Badge k={r.status === 'realizado' ? 'ok' : 'warn'}>{r.status}</Badge></> })} />;
 }
 
+const WORKS = ['Cambio de aceite y filtros', 'Engrase', 'Frenos', 'Llantas', 'Sistema eléctrico', 'Sistema hidráulico', 'Revisión general'];
 export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
   const units = useUnits();
   const plans = useLiveQuery(async () => alive(await db.plans.toArray())) || [];
+  const un = useUnitName(), past = useRecent('maintenance');
   const schema: Fd[] = [
-    { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
-    { k: 'kind', l: 'Tipo', t: 'select', o: [['preventivo', 'Preventivo'], ['correctivo', 'Correctivo']] },
-    { k: 'status', l: 'Estado', t: 'select', o: [['realizado', 'Realizado'], ['programado', 'Programado']] },
-    { k: 'hourmeter', l: 'Horómetro', t: 'number', req: true }, { k: 'description', l: 'Trabajo realizado', req: true, wide: true },
-    { k: 'planId', l: 'Plan preventivo que reinicia', t: 'select', o: [['', 'Ninguno'], ...plans.map(p => [p.id, p.name + ' · ' + (units.find(u => u.id === p.unitId)?.code || '')] as [string, string])] },
-    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: 'precios' }, { k: 'workshop', l: 'Taller / mecánico', adv: true },
-    { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
+    { k: 'unitId', l: 'Unidad', t: 'unit', req: true, adv: unitAdv(units.length) },
+    { k: 'description', l: 'Trabajo realizado', t: 'chips', req: true, wide: true, ph: 'Toca una opción o escribe', o: [...new Set([...WORKS, ...known(past, 'description', 4)])] },
+    { k: 'kind', l: 'Tipo', t: 'seg', o: [['preventivo', 'Preventivo'], ['correctivo', 'Correctivo']] },
+    { k: 'status', l: 'Estado', t: 'seg', o: [['realizado', 'Realizado'], ['programado', 'Programado']] },
+    { k: 'hourmeter', l: 'Horómetro', t: 'chipnum', req: true, o: f => { const u = units.find(x => x.id === f.unitId); return u?.hourmeter ? [[String(u.hourmeter), `Última lectura: ${num(u.hourmeter)} h`]] : []; } },
+    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: 'precios' },
+    { k: 'planId', l: 'Plan preventivo que reinicia', t: 'pick', show: f => plans.some(p => p.unitId === f.unitId), o: f => [['', 'Ninguno'], ...plans.filter(p => p.unitId === f.unitId || p.id === f.planId).map(p => [p.id, p.name] as [string, string])] },
+    { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' },
+    { k: 'date', l: 'Fecha', t: 'date', req: true, adv: f => f.status !== 'programado' }, { k: 'time', l: 'Hora', t: 'time', adv: true },
+    { k: 'workshop', l: 'Taller / mecánico', t: 'chips', adv: true, o: known(past, 'workshop') }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
   ];
   return <CrudForm table="maintenance" id={id} title="Mantenimiento" schema={schema} defaults={{ date: today(), time: nowTime(), kind: 'preventivo', status: 'realizado', cost: 0, planId: '', ...prefill }}
     validate={f => f.planId && plans.find(p => p.id === f.planId)?.unitId !== f.unitId ? 'El plan elegido es de otra unidad' : null}
-    done={() => 'Mantenimiento guardado'} draft={!prefill}
+    done={() => 'Mantenimiento guardado'} draft={!prefill} summary={when(un)}
+    warn={f => [...hmWarn(units, f, id), ...(!id && past.some(x => x.unitId === f.unitId && x.date === f.date && x.description === f.description) ? ['Ya registraste ese trabajo el mismo día.'] : [])]}
     onSave={async (f, opId) => {
       const m = await save('maintenance', { ...f, id: f.id || opId });
       if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento', undefined, f.time);
@@ -210,14 +229,21 @@ export function ExpenseList() {
     render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.category}${r.provider ? ' · ' + r.provider : ''}`, r: <b>{money(r.amount)}</b> })} />;
 }
 export function ExpenseForm({ id }: { id?: string }) {
-  return <CrudForm table="expenses" id={id} title="Gasto" done={() => 'Gasto guardado'} defaults={{ date: today(), time: nowTime(), category: 'Repuestos', amount: '' }}
+  const units = useUnits(), un = useUnitName(), past = useRecent('expenses'), obras = useObras();
+  const same = (f: any) => past.filter(x => x.category === f.category);
+  return <CrudForm table="expenses" id={id} title="Gasto" done={() => 'Gasto guardado'} defaults={{ date: today(), time: nowTime(), category: '', amount: '' }}
     schema={[
-      { k: 'description', l: 'Descripción', req: true, wide: true }, { k: 'amount', l: 'Monto (S/)', t: 'number', req: true },
-      { k: 'category', l: 'Categoría', t: 'select', o: EXPENSE_CATS },
-      { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unitg', req: true },
+      { k: 'category', l: 'Categoría', t: 'pick', req: true, o: EXPENSE_CATS },
+      { k: 'amount', l: 'Monto (S/)', t: 'chipnum', req: true, o: f => soles(known(same(f), 'amount', 4)) },
+      { k: 'description', l: 'Descripción', t: 'chips', wide: true, ph: 'Vacío = el nombre de la categoría', o: f => known(same(f), 'description', 4).filter(x => x !== f.category) },
+      { k: 'unitId', l: 'Unidad', t: 'unitg', req: true, adv: unitAdv(units.length) },
       { k: 'attachmentIds', l: 'Comprobante', t: 'files' },
-      { k: 'provider', l: 'Proveedor', adv: true }, { k: 'receipt', l: 'N° comprobante', adv: true }, { k: 'obra', l: 'Obra', adv: true },
-    ]} validate={f => !(Number(f.amount) > 0) ? 'Ingresa el monto' : null} />;
+      { k: 'date', l: 'Fecha', t: 'date', req: true, adv: true }, { k: 'time', l: 'Hora', t: 'time', adv: true },
+      { k: 'provider', l: 'Proveedor', t: 'chips', adv: true, o: f => known(same(f), 'provider') }, { k: 'receipt', l: 'N° comprobante', adv: true }, { k: 'obra', l: 'Obra', t: 'chips', adv: true, o: obras },
+      { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
+    ]} validate={f => !f.category ? 'Elige la categoría' : !(Number(f.amount) > 0) ? 'Ingresa el monto' : null} summary={when(un)}
+    warn={f => !id && past.some(x => x.date === f.date && x.category === f.category && x.amount === f.amount && x.unitId === f.unitId) ? ['Ya registraste un gasto igual ese día.'] : []}
+    onSave={(f, opId) => save('expenses', { ...f, id: f.id || opId, description: f.description?.trim() || f.category })} />;
 }
 
 // ================= DOCUMENTOS =================
