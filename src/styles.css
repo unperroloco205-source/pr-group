@@ -684,3 +684,5 @@ h2 { text-transform: none; }
 @media (max-width: 420px) { .page-head { gap: 7px; } .page-photo + .page-head .btn { padding: 9px 10px; font-size: 14px; } }
 @media (min-width: 760px) { .page-photo { width: 100%; margin: 0 0 18px; aspect-ratio: 3.4; border-radius: 20px; border-bottom: 0; } }
 @media (max-width: 374px), (max-height: 740px) and (max-width: 759px) { .cover .lock-title { font-size: 29px; } }
+.cover .lock-pic video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; opacity: 0; transition: opacity 1.2s ease; }
+.cover .lock-pic video.on { opacity: 1; }
