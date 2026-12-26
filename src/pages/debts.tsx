@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Receivable, type Trip, type Client } from '../db';
-import { alive, getSetting, remove, save } from '../data';
+import { alive, getSetting, remove, save, uid } from '../data';
 import { Attachments, Badge, Empty, F, Kpi, Page, Search, Sheet, ask, byUnit, go, toast, useClientName, useUnitFilter, useUnitName, useForm, WaButton } from '../ui/kit';
+import { SyncStatusIndicator, confirmSave, type PreviewRow } from '../ui/registro';
 import { CrudForm, type Fd } from './crud';
 import { addDays, fdate, fdatetime, fdt, money, nowTime, round2, today } from '../logic/format';
 import { allocate, info, oldestFirst, schedule, STATUS_LABEL, type RStatus, type RInfo } from '../logic/receivables';
-import { tripTitle } from '../logic/ops';
+import { registerPayments, tripTitle } from '../logic/ops';
 import { dayLabel } from './ops';
 import { accountMessage, debtMessage, download } from '../logic/whatsapp';
 import { buildIcs } from '../logic/ics';
@@ -71,6 +72,7 @@ function DebtList({ clientId, onView }: { clientId?: string; onView?: (v: 'clien
       <div className="right">
         <b className={x.i.status === 'vencida' ? 'bad-t' : ''}>{money(x.i.balance)}</b>
         <Badge k={x.i.status}>{STATUS_LABEL[x.i.status]}</Badge>
+        <SyncStatusIndicator t="receivables" r={x.r} compact />
         {x.i.partial && x.i.status !== 'pago_parcial' && <Badge k="pago_parcial">Parcial</Badge>}
         {x.i.balance > 0 && <button className="btn small" onClick={() => setPay(x)}>Abonar</button>}
       </div>
@@ -141,7 +143,7 @@ function Accounts({ onView }: { onView: (v: 'cliente' | 'deuda') => void }) {
         <button className="btn small primary" onClick={() => setPay(a)} data-testid="acc-pay">Abonar a la cuenta</button>
       </div>
     </div>)}</div>
-    {pay && <AccountPaySheet clientId={pay.id} name={pay.c?.name || ''} open={pay.open} onClose={() => setPay(null)} />}
+    {pay && <AccountPaySheet name={pay.c?.name || ''} open={pay.open} onClose={() => setPay(null)} />}
   </Page>;
 }
 
@@ -188,15 +190,21 @@ export function ClientAccount({ clientId }: { clientId: string }) {
     </div>)}
     {paid.length > 0 && <button className="btn ghost block" onClick={() => setShowPaid(!showPaid)}>{showPaid ? 'Ocultar pagadas' : `Ver pagadas (${paid.length})`}</button>}
     {showPaid && <div className="list">{paid.slice(0, 60).map(item)}</div>}
-    {sheet && <AccountPaySheet clientId={clientId} name={c?.name || ''} open={open} all={sheet === 'all'} onClose={() => setSheet('')} />}
+    {sheet && <AccountPaySheet name={c?.name || ''} open={open} all={sheet === 'all'} onClose={() => setSheet('')} />}
   </Page>;
 }
 
+const METHODS = ['Efectivo', 'Transferencia', 'Yape', 'Plin', 'Depósito', 'Cheque', 'Otro'];
+const payRows = (f: any, name: string, amt: number, left: number): PreviewRow[] => [['Cliente', name], ['Monto', money(amt)], ['Medio de pago', f.method], ['Fecha y hora', fdt(f.date, f.time)],
+  ...(f.reference ? [['Referencia', f.reference] as PreviewRow] : []), ...(f.attachmentIds?.length ? [['Comprobante', `${f.attachmentIds.length} archivo(s)`] as PreviewRow] : []), ['Saldo después del abono', money(left)]];
+const paid = (repeated: boolean, msg: string) => repeated ? 'Este abono ya estaba guardado: no se cobró dos veces. Sigue' : msg;
+
 /** Abono a la cuenta del cliente: se reparte desde la deuda más antigua. */
-function AccountPaySheet({ clientId, name, open, all, onClose }: { clientId: string; name: string; open: Row[]; all?: boolean; onClose: () => void }) {
+function AccountPaySheet({ name, open, all, onClose }: { name: string; open: Row[]; all?: boolean; onClose: () => void }) {
   const total = round2(open.reduce((s, x) => s + x.i.balance, 0));
   const trips = useTripMap();
   const { f, txt, numb, set } = useForm<any>({ date: today(), time: nowTime(), amount: all ? total : '', method: 'Efectivo', reference: '', attachmentIds: [] });
+  const [opId] = useState(uid); // identifica este cobro: repetirlo no registra otro abono
   const amt = round2(Number(f.amount) || 0);
   const plan = allocate(Math.min(amt, total), open.map(x => ({ r: x.r, balance: x.i.balance })));
   return <Sheet title={all ? 'Pagó toda la cuenta' : 'Abonar a la cuenta'} onClose={onClose}>
@@ -205,17 +213,19 @@ function AccountPaySheet({ clientId, name, open, all, onClose }: { clientId: str
       e.preventDefault();
       if (!(amt > 0)) return toast('Ingresa un monto mayor a cero', 'bad');
       if (amt > total + 0.001) return toast(`El abono no puede superar el saldo total (${money(total)})`, 'bad');
-      const group = 'acc-' + Date.now();
-      for (const p of plan) await save('payments', { receivableId: p.r.id, clientId, unitId: p.r.unitId, date: f.date, time: f.time, amount: p.amount, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds, notes: 'Abono a la cuenta', group } as any);
-      const done = plan.filter(p => p.full).length;
-      toast(amt >= total ? 'Cuenta pagada por completo ✓' : `Abono de ${money(amt)} registrado: ${done} deuda(s) pagada(s). Nuevo saldo ${money(total - amt)}`);
-      onClose();
+      const full = plan.filter(p => p.full).length;
+      const r = await confirmSave({
+        title: 'Registrar abono a la cuenta', rows: payRows(f, name, amt, round2(total - amt)), note: `Cubre ${plan.length} deuda(s) desde la más antigua; ${full} quedan pagadas.`,
+        run: () => registerPayments(opId, plan.map(p => ({ receivableId: p.r.id, amount: p.amount })), { date: f.date, time: f.time, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds, notes: 'Abono a la cuenta', group: 'acc-' + opId } as any),
+        done: x => paid(x.repeated, `Abono de ${money(amt)} guardado`),
+      });
+      if (r) onClose();
     }}>
       <div className="grid">
         <F label="Monto (S/)"><input {...numb('amount')} autoFocus required data-testid="acc-amount" /></F>
         <F label="Fecha"><input type="date" {...txt('date')} required /></F>
         <F label="Hora"><input type="time" {...txt('time')} /></F>
-        <F label="Medio de pago"><select {...txt('method')}>{['Efectivo', 'Transferencia', 'Yape', 'Plin', 'Depósito', 'Cheque', 'Otro'].map(m => <option key={m}>{m}</option>)}</select></F>
+        <F label="Medio de pago"><select {...txt('method')}>{METHODS.map(m => <option key={m}>{m}</option>)}</select></F>
         <F label="N° operación / referencia"><input {...txt('reference')} /></F>
       </div>
       {plan.length > 0 && <div className="alloc" data-testid="acc-plan"><span>Se aplicará así:</span>
@@ -228,6 +238,7 @@ function AccountPaySheet({ clientId, name, open, all, onClose }: { clientId: str
 
 function PaymentSheet({ row, onClose, full }: { row: Row; onClose: () => void; full?: boolean }) {
   const { f, txt, numb, set } = useForm<any>({ date: today(), time: nowTime(), amount: full ? row.i.balance : '', method: 'Efectivo', reference: '', attachmentIds: [] });
+  const [opId] = useState(uid); // identifica este cobro: repetirlo no registra otro abono
   return <Sheet title={full ? 'Marcar como pagado' : 'Registrar abono'} onClose={onClose}>
     <p className="muted">Saldo actual: <b>{money(row.i.balance)}</b></p>
     <form onSubmit={async e => {
@@ -235,15 +246,18 @@ function PaymentSheet({ row, onClose, full }: { row: Row; onClose: () => void; f
       const amt = round2(Number(f.amount));
       if (!(amt > 0)) return toast('Ingresa un monto mayor a cero', 'bad');
       if (amt > row.i.balance + 0.001) return toast(`El abono no puede superar el saldo (${money(row.i.balance)})`, 'bad');
-      await save('payments', { receivableId: row.r.id, clientId: row.r.clientId, unitId: row.r.unitId, date: f.date, time: f.time, amount: amt, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds } as any);
-      toast(amt >= row.i.balance ? 'Deuda pagada por completo' : `Abono registrado. Nuevo saldo ${money(row.i.balance - amt)}`);
-      onClose();
+      const r = await confirmSave({
+        title: full ? 'Marcar como pagado' : 'Registrar abono', rows: payRows(f, (await db.clients.get(row.r.clientId))?.name || '—', amt, round2(row.i.balance - amt)),
+        run: () => registerPayments(opId, [{ receivableId: row.r.id, amount: amt }], { date: f.date, time: f.time, method: f.method, reference: f.reference, attachmentIds: f.attachmentIds }),
+        done: x => paid(x.repeated, `Abono de ${money(amt)} guardado`),
+      });
+      if (r) onClose();
     }}>
       <div className="grid">
         <F label="Monto (S/)"><input {...numb('amount')} autoFocus required /></F>
         <F label="Fecha"><input type="date" {...txt('date')} required /></F>
         <F label="Hora"><input type="time" {...txt('time')} /></F>
-        <F label="Medio de pago"><select {...txt('method')}>{['Efectivo', 'Transferencia', 'Yape', 'Plin', 'Depósito', 'Cheque', 'Otro'].map(m => <option key={m}>{m}</option>)}</select></F>
+        <F label="Medio de pago"><select {...txt('method')}>{METHODS.map(m => <option key={m}>{m}</option>)}</select></F>
         <F label="N° operación / referencia"><input {...txt('reference')} /></F>
       </div>
       <Attachments ids={f.attachmentIds} onChange={ids => set('attachmentIds', ids)} label="Comprobante" ownerType="payment" />
@@ -259,8 +273,12 @@ function RescheduleSheet({ r, onClose }: { r: Receivable; onClose: () => void })
     <p className="muted">Fecha actual: {fdate(r.dueDate)}. Las alarmas se recalculan con la nueva fecha.</p>
     <form onSubmit={async e => {
       e.preventDefault();
-      await save('receivables', { ...r, dueDate: d, rescheduled: [...(r.rescheduled || []), { from: r.dueDate, to: d, at: Date.now(), reason: why }] });
-      toast('Cobro reprogramado al ' + fdate(d)); onClose();
+      const ok = await confirmSave({
+        title: 'Reprogramar cobro', rows: [['Nueva fecha de pago', fdate(d), fdate(r.dueDate)], ...(why ? [['Motivo', why] as PreviewRow] : [])], done: `Cobro reprogramado al ${fdate(d)}, guardado`,
+        // se parte de la deuda como está ahora, no como estaba al abrir la pantalla
+        run: async () => { const now = await db.receivables.get(r.id) || r; await save('receivables', { ...now, dueDate: d, rescheduled: [...(now.rescheduled || []), { from: now.dueDate, to: d, at: Date.now(), reason: why }] }); },
+      });
+      if (ok) onClose();
     }}>
       <div className="grid"><F label="Nueva fecha de pago"><input type="date" value={d} onChange={e => setD(e.target.value)} required name="newDate" /></F>
         <F label="Motivo"><input value={why} onChange={e => setWhy(e.target.value)} /></F></div>
@@ -297,6 +315,7 @@ export function DebtDetail({ id }: { id: string }) {
     <div className="card">
       <div className="row"><h2 className="grow">{c?.name}</h2><Badge k={i.status}>{STATUS_LABEL[i.status]}</Badge></div>
       <p>{r.description}</p>
+      <SyncStatusIndicator t="receivables" r={r} />
       <p className="muted">Unidad: {un(r.unitId)} · Generada {fdate(r.issueDate)} · Fecha acordada <b>{fdate(r.dueDate)}</b>
         {i.balance > 0 && (i.daysToDue < 0 ? ` · vencida hace ${-i.daysToDue} días` : i.daysToDue === 0 ? ' · vence hoy' : ` · faltan ${i.daysToDue} días`)}</p>
       <div className="kpis three" data-testid="debt-kpis">
@@ -326,7 +345,7 @@ export function DebtDetail({ id }: { id: string }) {
       <h3>Abonos</h3>
       {!d.alive.length && <p className="muted">Sin abonos.</p>}
       <div className="list">{d.alive.map(p => <div className="item" key={p.id}>
-        <div><b>{money(p.amount)}</b><small>{fdt(p.date, p.time)} · {p.method}{p.reference ? ' · ' + p.reference : ''}</small>
+        <div><b>{money(p.amount)}</b><small>{fdt(p.date, p.time)} · {p.method}{p.reference ? ' · ' + p.reference : ''}</small><SyncStatusIndicator t="payments" r={p} />
           {!!p.attachmentIds?.length && <Attachments ids={p.attachmentIds} readOnly label="Comprobante" />}</div>
         <button className="btn small danger ghost" onClick={async () => { if (await ask(`¿Anular el abono de ${money(p.amount)}? Quedará en la papelera y en el historial.`, 'Anular')) { await remove('payments', p.id, 'Abono anulado'); toast('Abono anulado'); } }}>Anular</button>
       </div>)}</div>
@@ -353,8 +372,9 @@ function AlarmSheet({ r, onClose }: { r: Receivable; onClose: () => void }) {
     <form onSubmit={async e => {
       e.preventDefault();
       const list = v.split(/[,\s]+/).filter(Boolean).map(Number).filter(n => Number.isFinite(n));
-      await save('receivables', { ...r, customAlarms: [...new Set(list)] });
-      toast('Alarmas actualizadas'); onClose();
+      const days = [...new Set(list)];
+      const ok = await confirmSave({ title: 'Alarmas de esta deuda', rows: [['Días personalizados', days.join(', ') || 'Ninguno', (r.customAlarms || []).join(', ') || 'Ninguno']], done: 'Alarmas guardadas', run: async () => save('receivables', { ...(await db.receivables.get(r.id) || r), customAlarms: days }) });
+      if (ok) onClose();
     }}>
       <F label="Días personalizados (ej.: -5, 2, 30)"><input value={v} onChange={e => setV(e.target.value)} name="customAlarms" /></F>
       <div className="row end"><button className="btn primary">Guardar</button></div>
@@ -364,16 +384,16 @@ function AlarmSheet({ r, onClose }: { r: Receivable; onClose: () => void }) {
 
 const debtSchema: Fd[] = [
   { k: 'clientId', l: 'Cliente', t: 'client', req: true, wide: true },
-  { k: 'unitId', l: 'Unidad', t: 'unitg' },
+  { k: 'unitId', l: 'Unidad', t: 'unitg', adv: true },
   { k: 'description', l: 'Concepto / operación relacionada', req: true, wide: true },
   { k: 'issueDate', l: 'Fecha de generación', t: 'date', req: true },
   { k: 'dueDate', l: 'Fecha acordada de pago', t: 'date', req: true },
   { k: 'amount', l: 'Importe (S/)', t: 'number', req: true },
-  { k: 'attachmentIds', l: 'Comprobantes', t: 'files' },
-  { k: 'notes', l: 'Notas', t: 'textarea' },
+  { k: 'attachmentIds', l: 'Comprobantes', t: 'files', adv: true },
+  { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 export function DebtForm({ id }: { id?: string }) {
-  return <CrudForm table="receivables" id={id} title="Cuenta por cobrar" schema={debtSchema}
+  return <CrudForm table="receivables" id={id} title="Cuenta por cobrar" schema={debtSchema} done={() => 'Deuda guardada'}
     defaults={{ issueDate: today(), dueDate: addDays(today(), 15), sourceType: 'otro', amount: '' }}
     validate={f => !f.clientId ? 'Elige el cliente' : !(Number(f.amount) > 0) ? 'Ingresa el importe' : null}
     onDelete={async id => { const n = alive(await db.payments.where('receivableId').equals(id).toArray()).length; if (n) return 'Tiene abonos: anúlalos primero.'; await remove('receivables', id); return null; }} />;

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
-import { connect, joined, finishJoin, cancelJoin, type LocalOnly, disconnect, resyncAll, getConfig, parseConfig, saveConfig, syncEnabled, syncNow, syncState, type SyncState } from '../logic/sync';
+import { useState } from 'react';
+import { connect, joined, finishJoin, cancelJoin, type LocalOnly, disconnect, resyncAll, getConfig, parseConfig, saveConfig, syncEnabled, syncNow, syncState } from '../logic/sync';
 import { fdatetime } from '../logic/format';
 import { ask, toast } from '../ui/kit';
+import { useSyncState } from '../ui/registro';
 import { db } from '../db';
 import { session } from '../data';
 import { exportBackup, markBackup } from '../logic/backup';
@@ -16,14 +17,8 @@ const PLURAL: Record<string, [string, string]> = {
 };
 const describe = (lo: LocalOnly) => Object.entries(lo.byTable).map(([t, n]) => `${n} ${(PLURAL[t] || [t, t])[n === 1 ? 0 : 1]}`).join(', ');
 
-export function useSyncState(): SyncState {
-  const [s, setS] = useState(syncState.get());
-  useEffect(() => syncState.on(() => setS(syncState.get())), []);
-  return s;
-}
-
 const LABEL: Record<string, string> = {
-  off: 'Sin conectar', idle: 'Sincronizado', syncing: 'Sincronizando…', offline: 'Sin Internet: se sincroniza cuando vuelva la señal', error: 'Error al sincronizar',
+  off: 'Sin conectar', idle: 'Sincronizado', syncing: 'Sincronizando…', offline: 'Sin Internet: se sincroniza cuando vuelva la señal', unreachable: 'La nube no responde: se reintenta solo', error: 'Error al sincronizar',
 };
 
 /** Panel para conectar este equipo a la cuenta de la empresa en la nube. */

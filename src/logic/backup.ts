@@ -16,7 +16,7 @@ export async function exportBackup(): Promise<Backup> {
   const damaged: string[] = [];
   for (const t of DATA_TABLES) {
     const rows = await db.table(t).toArray();
-    if (t !== 'attachments') { data[t] = rows; continue; }
+    if (t !== 'attachments') { data[t] = rows.map(({ snap: _s, ...r }: any) => r); continue; }
     data[t] = [];
     for (const { blob, ...r } of rows) {
       try { data[t].push({ ...r, blob: await blobToB64(blob) }); }
@@ -52,7 +52,8 @@ export async function readBackup(file: Blob): Promise<BackupSummary> {
   if (Number(json.format) > 1) throw new Error('Esta copia es de una versión más nueva de la app. Actualiza la app e inténtalo de nuevo.');
   const data: Record<string, any[]> = {};
   for (const t of [...DATA_TABLES, 'settings', 'audit']) {
-    const rows = json.data[t];
+    // las copias hechas antes de que existiera esta tabla no la traen
+    const rows = json.data[t] ?? (t === 'conflicts' ? [] : undefined);
     const key = t === 'settings' ? 'key' : 'id';
     if (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object' || typeof r[key] !== 'string' || !r[key])) throw new Error(BAD);
     data[t] = rows;
@@ -90,7 +91,7 @@ export async function importBackup(file: Blob, mode: RestoreMode): Promise<Resto
         const old = new Map((await db.table(t).toArray()).map((r: any) => [t === 'settings' ? r.key : r.id, r]));
         if (replace) await db.table(t).clear();
         const rows: any[] = [];
-        for (const { base: _b, baseHour: _h, ...r } of data[t]) {
+        for (const { base: _b, baseHour: _h, snap: _s, ...r } of data[t]) {
           const cur: any = old.get(t === 'settings' ? r.key : r.id);
           if (t === 'settings') {
             if (r.key === 'lastBackup' || r.key === 'notifUser') continue; // son de cada equipo
@@ -104,7 +105,8 @@ export async function importBackup(file: Blob, mode: RestoreMode): Promise<Resto
           if (t === 'users' && cur) Object.assign(r, { role: cur.role, perms: cur.perms, unitIds: cur.unitIds, active: cur.active, pinHash: cur.pinHash, salt: cur.salt });
           if (t === 'attachments' && !r.blob && cur?.blob) r.blob = cur.blob;
           if (mode === 'mandar') Object.assign(r, { updatedAt: Math.max(now, (r.updatedAt || 0) + 1, (cur?.updatedAt || 0) + 1), version: Math.max(r.version || 0, cur?.version || 0) + 1 });
-          rows.push(mode === 'reemplazar' ? r : { ...r, sync: 'pendiente' });
+          // conectado: cuenta como ya sincronizado, para que al comparar con la nube quede lo más reciente sin preguntar
+          rows.push(mode === 'reemplazar' ? (online ? { ...r, sync: 'sincronizado' } : r) : { ...r, sync: 'pendiente' });
         }
         if (replace && online && t !== 'settings') {
           const inCopy = new Set(data[t].map(r => r.id));

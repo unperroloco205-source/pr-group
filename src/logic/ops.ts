@@ -1,6 +1,6 @@
 import { db, type Trip, type Rental, type Quote, type Unit, type MaintPlan, type Doc, type Fuel, type Receivable, type Payment, type DataTable } from '../db';
 import { save, remove, restore, alive, can, getSetting, setSetting, uid } from '../data';
-import { addDays, diffDays, round2, today, fdate } from './format';
+import { addDays, diffDays, money, round2, today, fdate } from './format';
 
 /** Título de un viaje para cobranzas: «VIAJE DE DESMONTE». */
 export const tripTitle = (t: { material?: string; trips?: number }) => (t.trips && t.trips > 1 ? `${t.trips} VIAJES` : 'VIAJE') + (t.material?.trim() ? ' DE ' + t.material.trim().toUpperCase() : '');
@@ -10,18 +10,47 @@ export const MATERIALS = ['Desmonte', 'Afirmado', 'Arena', 'Piedra', 'Hormigón'
  * Guarda viajes nuevos: si el N° de viajes es 2 o más, se registran como viajes INDIVIDUALES
  * (uno por viaje, cada uno con su propia deuda). Al editar un viaje existente se guarda tal cual.
  */
-export async function saveTrips(rec: any): Promise<any[]> {
+export async function saveTrips(rec: any, opId?: string): Promise<any[]> {
   const n = Math.max(1, Math.round(Number(rec.trips) || 1));
-  if (rec.id || n === 1) return [await saveOperation('viaje', { ...rec, trips: rec.id ? rec.trips : 1 })];
-  const out: any[] = [];
-  const price = round2(Number(rec.unitPrice) || 0);
-  for (let i = 0; i < n; i++) out.push(await saveOperation('viaje', { ...rec, id: undefined, receivableId: undefined, trips: 1, total: price }));
-  return out;
+  if (rec.id) return [await saveOperation('viaje', rec)];
+  const ids = Array.from({ length: n }, (_, i) => partId(opId || uid(), i));
+  return db.transaction('rw', OP_TABLES(), async () => {
+    const done = opId ? alive((await db.trips.bulkGet(ids)).filter((t): t is Trip => !!t)) : [];
+    if (done.length) return done; // esta misma operación ya se había guardado
+    const out: any[] = [];
+    const price = round2(Number(rec.unitPrice) || 0);
+    for (const id of ids) out.push(await writeOperation('viaje', n === 1 ? { ...rec, id, trips: 1 } : { ...rec, id, receivableId: undefined, trips: 1, total: price }));
+    return out;
+  });
+}
+
+/** Id de cada parte de una operación: siempre el mismo para la misma operación, así repetirla no crea registros nuevos. */
+const partId = (opId: string, i: number) => i ? `${opId}-${i + 1}` : opId;
+
+/**
+ * Registra los abonos de UNA operación de cobro (a una deuda o repartidos en la cuenta de un cliente).
+ * opId identifica la operación: si se repite, no se cobra dos veces. El saldo se vuelve a leer aquí, dentro de la
+ * transacción, porque pudo llegar otro abono de otro equipo mientras el formulario estaba abierto. Todo o nada.
+ */
+export function registerPayments(opId: string, parts: { receivableId: string; amount: number }[], data: Partial<Payment>): Promise<{ repeated: boolean; payments: Payment[] }> {
+  return db.transaction('rw', [db.payments, db.receivables, db.audit], async () => {
+    const before = (await db.payments.bulkGet(parts.map((_, i) => partId(opId, i)))).filter((p): p is Payment => !!p);
+    if (before.length) return { repeated: true, payments: before };
+    const payments: Payment[] = [];
+    for (const [i, p] of parts.entries()) {
+      const r = await db.receivables.get(p.receivableId);
+      if (!r || r.deletedAt) throw new Error('Esta deuda ya no existe. No se registró ningún abono.');
+      const left = round2(r.amount - alive(await db.payments.where('receivableId').equals(r.id).toArray()).reduce((a, x) => a + x.amount, 0));
+      if (!(p.amount > 0) || round2(p.amount) > left) throw new Error(`El saldo cambió: ahora es ${money(Math.max(0, left))}. No se registró ningún abono.`);
+      payments.push(await save('payments', { ...data, id: partId(opId, i), receivableId: r.id, clientId: r.clientId, unitId: r.unitId, amount: round2(p.amount) } as any) as Payment);
+    }
+    return { repeated: false, payments };
+  });
 }
 
 /** Abono que la app creó sola al marcar «Pagado al contado» (los que registra una persona nunca llevan este método). */
 export const isAutoPayment = (p: Payment) => p.method === 'Contado' && (!p.notes || p.notes === 'Pago al contado');
-const OP_TABLES = () => [db.trips, db.rentals, db.receivables, db.payments, db.clients, db.hourlogs, db.units, db.audit];
+export const OP_TABLES = () => [db.trips, db.rentals, db.receivables, db.payments, db.clients, db.hourlogs, db.units, db.audit];
 const tableOf = (kind: 'viaje' | 'alquiler') => kind === 'viaje' ? 'trips' as const : 'rentals' as const;
 
 /** Guarda viaje o alquiler y mantiene su cuenta por cobrar vinculada. Todo o nada: si algo falla, no queda a medias. */

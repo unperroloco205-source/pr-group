@@ -41,7 +41,9 @@ const sel = async (id, v) => {
   if (await el.getAttribute('role') === 'radiogroup') await el.locator(`[data-v="${v}"]`).click(); else await el.selectOption(v);
 };
 const selLabel = async (id, label) => page.locator('#f-' + id).selectOption({ label });
-const save = async (txt = 'Guardar') => { await page.getByRole('button', { name: txt, exact: true }).click(); await page.waitForTimeout(400); };
+/** Todo pasa por la vista previa: se confirma ahí. */
+const confirm = async () => { await page.locator('[data-testid=confirm-save]:enabled').click(); await page.waitForSelector('.confirm', { state: 'detached' }); await page.waitForTimeout(300); };
+const save = async (txt = 'Guardar') => { await page.getByRole('button', { name: txt, exact: true }).click(); await confirm(); };
 const text = async () => page.locator('main').innerText();
 const login = async (pin) => { await page.locator('#lock-pin').fill(pin); await page.getByRole('button', { name: 'OK' }).click(); await page.waitForTimeout(400); };
 
@@ -102,7 +104,7 @@ await step(4, 'Programar alarmas (−3, 0, 1, 3, 7, 15 y personalizadas)', async
   assert(items === 6, 'Se esperaban 6 alarmas, hay ' + items);
   await page.getByRole('button', { name: 'Alarmas', exact: true }).click();
   await page.locator('input[name=customAlarms]').fill('-5, 30');
-  await page.getByRole('button', { name: 'Guardar' }).click(); await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Guardar' }).click(); await confirm();
   items = await page.locator('.card:has(h3:text("Alarmas programadas")) li').count();
   assert(items === 8, 'Alarmas personalizadas no aplicadas: ' + items);
   // ICS para el calendario del celular
@@ -117,7 +119,7 @@ await step(5, 'Registrar abonos parciales', async () => {
   await page.locator('#f-method').selectOption('Yape'); await page.locator('#f-reference').fill('OP-123');
   await page.locator('.sheet input[type=file]').setInputFiles({ name: 'voucher.png', mimeType: 'image/png', buffer: fs.readFileSync(new URL('../public/icon-192.png', import.meta.url)) });
   await page.waitForTimeout(600);
-  await page.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); await page.waitForTimeout(500);
+  await page.locator('.sheet').getByRole('button', { name: 'Guardar' }).click(); await confirm();
 });
 
 await step(6, 'Verificar saldos (300 − 100 = 200)', async () => {
@@ -183,7 +185,7 @@ await step(11, 'Crear cotizaciones y PDF', async () => {
   await page.waitForTimeout(200);
   // 10*180=1800 − 5% (90) + 60 = 1770 ; IGV 318.60 ; total 2088.60
   assert((await page.locator('[data-testid=quote-total]').innerText()).includes('2,088.60'), 'Total cotización mal: ' + await page.locator('[data-testid=quote-total]').innerText());
-  await page.getByRole('button', { name: 'Guardar cotización' }).click(); await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Guardar cotización' }).click(); await confirm();
   quoteHash = await page.evaluate(() => location.hash);
   assert((await text()).includes('COT-'), 'Sin número correlativo');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Descargar PDF' }).click()]);
@@ -221,7 +223,7 @@ await step(13, 'Convertir cotización aceptada en operación', async () => {
   // una cotización no aceptada no genera deuda
   await go('cotizaciones/nueva'); await page.waitForTimeout(300);
   await fill('clientName', 'Cliente ocasional'); await fill('quantity', 1); await fill('unitPrice', 999);
-  await page.getByRole('button', { name: 'Guardar cotización' }).click(); await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Guardar cotización' }).click(); await confirm();
   await go('cobranzas'); await page.waitForTimeout(300);
   assert(!(await text()).includes('999'), 'Cotización no aceptada generó deuda');
 });
@@ -262,7 +264,7 @@ await step(17, 'Verificar separación de unidades', async () => {
   await go('viajes'); await page.waitForTimeout(300);
   assert((await text()).includes('No hay viajes'), 'HOWO 02 muestra viajes de HOWO 01');
   await go('viajes/nuevo'); await page.waitForTimeout(300);
-  assert((await page.locator('#f-unitId option:checked').innerText()).includes('HOWO 02'), 'Unidad por defecto no es HOWO 02');
+  assert((await page.locator('#f-unitId option:checked').textContent()).includes('HOWO 02'), 'Unidad por defecto no es HOWO 02');
   await selLabel('clientId', 'Agregados Lima EIRL · 20100070971'); await fill('trips', 1); await fill('unitPrice', 222); await save();
   await go('cobranzas'); await page.waitForTimeout(300);
   let t = await text(); assert(t.includes('222.00') && !t.includes('1,600.00'), 'Cobranzas mezcla unidades');
@@ -380,14 +382,14 @@ await step(22, 'Alarma de deuda vencida en dashboard, calendario y notificacione
 await step(23, 'Agregar cliente nuevo desde el formulario de viaje', async () => {
   await go('viajes/nuevo'); await page.waitForTimeout(300);
   await page.locator('#f-clientId').selectOption('__new'); await page.waitForTimeout(200);
-  await page.locator('#qc-name').fill('Cliente Rápido SAC'); await page.locator('#qc-ruc').fill('20100070970'); await page.locator('#qc-wa').fill('912345678');
-  await page.locator('[data-testid=qc-save]').click(); await page.waitForTimeout(400);
+  await page.locator('#qc-name').fill('Cliente Rápido SAC'); await page.locator('[data-testid=quick-client] summary').click(); await page.locator('#qc-ruc').fill('20100070970'); await page.locator('#qc-whatsapp').fill('912345678');
+  await page.locator('[data-testid=qc-save]').click(); await confirm();
   assert((await page.locator('#f-clientId option:checked').innerText()).includes('Cliente Rápido SAC'), 'Cliente nuevo no quedó elegido');
   await fill('trips', 1); await fill('unitPrice', 100); await save();
   await go('viajes'); await page.waitForTimeout(300);
   assert((await text()).includes('Cliente Rápido SAC'), 'Viaje con cliente nuevo no guardado');
   await go('cotizaciones/nueva'); await page.waitForTimeout(300);
-  await page.getByRole('button', { name: '+ Nuevo', exact: true }).click(); await page.locator('#qc-name').fill('Otro Cliente'); await page.locator('[data-testid=qc-save]').click(); await page.waitForTimeout(400);
+  await page.getByRole('button', { name: '+ AÑADIR CLIENTE NUEVO', exact: true }).click(); await page.locator('#qc-name').fill('Otro Cliente'); await page.locator('[data-testid=qc-save]').click(); await confirm();
   assert(await page.locator('#f-clientName').inputValue() === 'Otro Cliente', 'Cotización no tomó el cliente nuevo');
 });
 
@@ -454,7 +456,7 @@ await step(27, 'Cierre del día: sumar viajes y reprogramar todas las deudas del
   await page.locator('#rs-date').fill(plus(20)); await page.locator('#rs-why').fill('Cliente paga a fin de mes');
   const label = await page.locator('[data-testid=rs-save]').innerText(); const n = Number(label.replace(/\D/g, ''));
   assert(n >= 2, 'Pocas deudas para reprogramar: ' + label);
-  await page.locator('[data-testid=rs-save]').click(); await page.waitForTimeout(800);
+  await page.locator('[data-testid=rs-save]').click(); await confirm(); await page.waitForTimeout(400);
   const f = plus(20).split('-').reverse().join('/');
   await page.evaluate(h => { location.hash = h; }, debtUrl); await page.waitForTimeout(500);
   const t = await text(); assert(t.includes('a ' + f) && t.includes('Cliente paga a fin de mes'), 'Deuda del día no se reprogramó');
@@ -476,7 +478,7 @@ await step(28, 'Registrar viaje más rápido (repetir, autocompletar, + / −, g
   await page.getByRole('button', { name: 'Sumar un viaje' }).click(); await page.waitForTimeout(200);
   assert(await page.locator('#f-trips').inputValue() === '2', 'Botón + no suma viajes');
   assert(Number(await page.locator('#f-total').inputValue()) === price * 2, 'Total no recalculado');
-  await page.getByRole('button', { name: 'Guardar y otro' }).click(); await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Guardar y otro' }).click(); await confirm();
   assert((await page.evaluate(() => location.hash)) === '#/viajes/nuevo', 'Guardar y otro salió del formulario');
   assert(await page.locator('#f-clientId').inputValue() !== '', 'Guardar y otro no mantuvo el cliente');
   await save(); await page.waitForTimeout(300);
@@ -500,13 +502,13 @@ await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y si
   await go('inicio'); await page.waitForTimeout(500);
   await page.locator('[data-testid=repeat-last]').click(); await page.waitForTimeout(300);
   assert((await page.locator('[role=dialog]').innerText()).includes('¿Registrar otro viaje igual'), 'No pidió confirmación');
-  await page.locator('[data-testid=ask-ok]').click(); await page.waitForTimeout(600);
+  await confirm();
   const t1 = await page.locator('.toast').innerText(); console.log('  →', t1);
   assert(t1.includes('Viaje repetido y guardado'), 'Sin confirmación de guardado');
   await ctx.setOffline(true); await page.waitForTimeout(300);
   await go('viajes'); await page.waitForTimeout(400);
   await page.locator('[data-testid=repeat-btn]').first().click(); await page.waitForTimeout(300);
-  await page.locator('[data-testid=ask-ok]').click(); await page.waitForTimeout(600);
+  await confirm();
   const t2 = await page.locator('.toast').innerText(); console.log('  →', t2);
   assert(t2.includes('sin Internet') && t2.includes('guardado'), 'Sin confirmación de guardado sin Internet');
   await page.waitForTimeout(300);
@@ -569,7 +571,7 @@ await step(30, 'Varios viajes = viajes individuales, «VIAJE DE DESMONTE», cuen
   const plan = await page.locator('[data-testid=acc-plan]').innerText();
   assert(/100\.00 ✓/.test(plan) && plan.includes('50.00'), 'Reparto del abono incorrecto: ' + plan);
   await shot('v4-abono-cuenta');
-  await page.locator('[data-testid=acc-save]').click(); await page.waitForTimeout(600);
+  await page.locator('[data-testid=acc-save]').click(); await confirm();
   assert((await page.locator('[data-testid=acc-balance]').innerText()).includes('200.00'), 'Saldo de la cuenta no bajó a 200');
   assert((await page.locator('[data-testid=acc-trips]').innerText()) === '2', 'El viaje pagado sigue como pendiente');
   // el asistente responde cuántos viajes debe el cliente

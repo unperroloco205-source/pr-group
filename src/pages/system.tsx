@@ -14,6 +14,7 @@ import { download, shareFile } from '../logic/whatsapp';
 import { DEFAULT_COMPANY, type Company } from '../logic/pdf';
 import { buildIcs } from '../logic/ics';
 import { SyncPanel } from './sync';
+import { confirmSave, type PreviewRow } from '../ui/registro';
 
 // ================= NOTIFICACIONES =================
 export function Notifications() {
@@ -127,9 +128,15 @@ export function UserForm({ id }: { id?: string }) {
       const data: any = { ...f }; delete data.pin;
       if (f.pin) { data.salt = salt(); data.pinHash = await hashPin(f.pin, data.salt); }
       if (data.role === 'admin') { data.perms = ROLE_DEFAULTS.admin; data.unitIds = []; }
-      const u = await save('users', data) as User;
-      if (isSelf) session.set(u);
-      toast('Usuario guardado'); back();
+      const r = await confirmSave({
+        title: id ? 'Cambios en el usuario' : 'Usuario nuevo', done: 'Usuario guardado', run: () => save('users', data) as Promise<User>,
+        rows: [['Nombre', f.name], ['Rol', data.role === 'admin' ? 'Administrador principal' : data.role === 'socio' ? 'Segundo usuario' : 'Operador'], ['PIN', f.pin ? 'Nuevo' : 'No cambia'], ['Activo', f.active ? 'Sí' : 'No'],
+          ['Unidades', data.unitIds.length ? units.filter(u => data.unitIds.includes(u.id)).map(u => u.code).join(', ') : 'Todas'], ['Funciones', data.role === 'admin' ? 'Todas' : ALL_PERMS.filter(p => data.perms.includes(p.key)).map(p => p.label).join(', ') || 'Ninguna']],
+        warn: data.role === 'admin' && !isSelf ? ['Un administrador puede ver y cambiar todo.'] : [],
+      });
+      if (!r) return;
+      if (isSelf) session.set(r.value);
+      back();
     }}>
       <div className="grid">
         <F label="Nombre *"><input {...txt('name')} required /></F>
@@ -159,9 +166,13 @@ export function Settings() {
     <form className="card form" onSubmit={async e => {
       e.preventDefault();
       const { extra, ...c } = f;
-      await setSetting('company', c);
-      await setSetting('extraAlarms', extra.split(/[,\s]+/).filter(Boolean).map(Number).filter(Number.isFinite));
-      toast('Configuración guardada');
+      const days = extra.split(/[,\s]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+      const before: any = { ...DEFAULT_COMPANY, ...(await getSetting('company', {})) }, alarms = await getSetting<number[]>('extraAlarms', []);
+      const L: [keyof Company, string][] = [['name', 'Nombre comercial'], ['ruc', 'RUC'], ['phone', 'Teléfono'], ['email', 'Correo'], ['address', 'Dirección'], ['slogan', 'Lema'], ['bank', 'Cuentas bancarias'], ['conditions', 'Condiciones']];
+      const rows: PreviewRow[] = L.filter(([k]) => (before[k] || '') !== ((c as any)[k] || '')).map(([k, l]) => [l, (c as any)[k] || '—', before[k] || '—']);
+      if (before.logo !== c.logo) rows.push(['Logo', c.logo ? 'Nuevo' : 'Se quita']);
+      if (alarms.join() !== days.join()) rows.push(['Alarmas de cobranza', days.join(', ') || 'Ninguna', alarms.join(', ') || 'Ninguna']);
+      await confirmSave({ title: 'Cambios en la configuración', rows, warn: rows.length ? [] : ['No cambiaste ningún dato.'], done: 'Configuración guardada', run: async () => { await setSetting('company', c); await setSetting('extraAlarms', days); } });
     }}>
       <h3>Datos de la empresa (aparecen en el PDF)</h3>
       <div className="grid">

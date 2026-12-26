@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Quote } from '../db';
 import { alive, getSetting, save } from '../data';
-import { Badge, Empty, F, Page, QuickClient, Search, UnitSelect, WaButton, ask, back, go, toast, useClients, useForm, useUnitFilter } from '../ui/kit';
+import { Badge, Empty, F, Page, Search, UnitSelect, WaButton, ask, back, go, toast, useClients, useForm, useUnitFilter } from '../ui/kit';
+import { QuickClientForm } from '../ui/QuickClientForm';
+import { SyncStatusIndicator, confirmSave, type PreviewRow } from '../ui/registro';
+import { useDraft } from './crud';
 import { addDays, fdate, money, round2, today } from '../logic/format';
 import { calcQuote, nextQuoteNumber, quoteStatus, MODE_LABEL } from '../logic/ops';
 import { loadPdf, quotePdf, DEFAULT_COMPANY, type Company } from '../logic/pdf';
@@ -23,7 +26,7 @@ export function Quotes() {
     {!list.length && <Empty>No hay cotizaciones. Crea una y envíala por WhatsApp.</Empty>}
     <div className="list">{list.map(x => { const s = quoteStatus(x); return <button key={x.id} className="item" onClick={() => go('cotizaciones/' + x.id)}>
       <div><b>{x.number} · {x.clientName}</b><small>{fdate(x.date)} · {MODE_LABEL[x.mode]}{x.origin ? ` · ${x.origin} → ${x.destination || ''}` : ''}</small></div>
-      <div className="right"><b>{money(x.total)}</b><Badge k={'q-' + s}>{ST[s]}</Badge></div>
+      <div className="right"><b>{money(x.total)}</b><Badge k={'q-' + s}>{ST[s]}</Badge><SyncStatusIndicator t="quotes" r={x} compact /></div>
     </button>; })}</div>
   </Page>;
 }
@@ -37,6 +40,7 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
   });
   const { f, set, setF, txt, numb } = form;
   const [ready, setReady] = useState(!id && !dupOf);
+  const d = useDraft(!id && !dupOf ? 'cotizaciones/nueva' : null, 'Cotización', f, setF);
   const [adding, setAdding] = useState(false);
   useEffect(() => {
     (async () => {
@@ -57,22 +61,32 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
   };
   const setExtra = (i: number, key: string, v: any) => set('extras', f.extras.map((e: any, j: number) => j === i ? { ...e, [key]: v } : e));
   return <Page title={id ? 'Editar cotización' : 'Nueva cotización'}>
-    <form className="card form" onSubmit={async e => {
+    <form className="card form" onInput={d.touch} onSubmit={async e => {
       e.preventDefault();
       if (!f.clientName.trim()) return toast('Ingresa o elige el cliente', 'bad');
       if (!(f.quantity > 0) || !(f.unitPrice > 0)) return toast('Ingresa cantidad y precio unitario', 'bad');
       const data: any = { ...f, subtotal: k.subtotal, total: k.total };
       delete data.validDays;
-      if (!id) { Object.assign(data, await nextQuoteNumber()); data.history = [{ at: Date.now(), status: 'borrador', note: dupOf ? 'Duplicada' : 'Creada' }]; }
-      else data.history = [...(f.history || []), { at: Date.now(), status: f.status, note: 'Editada' }];
-      const s = await save('quotes', data);
-      toast('Cotización ' + s.number + ' guardada');
-      go('cotizaciones/' + s.id);
+      const unit = f.unitId ? (await db.units.get(f.unitId))?.code : '';
+      const rows: PreviewRow[] = [['Cliente', f.clientName], ['Servicio', [f.mode === 'personalizada' ? f.modeLabel : MODE_LABEL[f.mode], f.material].filter(Boolean).join(' · ')], ['Ruta', f.origin || f.destination ? `${f.origin || '?'} → ${f.destination || '?'}` : ''], ['Unidad', unit], ['Cantidad y precio', `${f.quantity} × ${money(f.unitPrice)}`],
+        ['Descuento', k.disc ? '- ' + money(k.disc) : ''], ['Adicionales', k.extras ? money(k.extras) : ''], ['IGV 18%', f.igv ? money(k.igv) : ''], ['Total', money(k.total)], ['Válida hasta', fdate(f.validUntil)]];
+      const r = await confirmSave<Quote>({
+        title: id ? 'Cambios en la cotización ' + f.number : 'Cotización nueva', rows: rows.filter(x => x[1]), note: 'Una cotización no genera deuda.', done: s => `Cotización ${s.number} guardada`,
+        run: () => db.transaction('rw', [db.quotes, db.settings, db.audit], async () => {
+          if (!id) { const before = await db.quotes.get(d.opId); if (before) return before; Object.assign(data, await nextQuoteNumber(), { id: d.opId, history: [{ at: Date.now(), status: 'borrador', note: dupOf ? 'Duplicada' : 'Creada' }] }); }
+          else data.history = [...(f.history || []), { at: Date.now(), status: f.status, note: 'Editada' }];
+          return await save('quotes', data) as Quote;
+        }),
+      });
+      if (!r) return;
+      await d.done();
+      go('cotizaciones/' + r.value.id);
     }}>
+      {d.bar}
       <h3>Cliente</h3>
       <div className="grid">
-        <F label="Cliente registrado" wide forId="f-clientId"><div className="row nowrap"><select className="grow" id="f-clientId" value={f.clientId} onChange={e => pickClient(e.target.value)} name="clientId"><option value="">— Cliente nuevo / ocasional (escribe abajo) —</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><button type="button" className="btn small" onClick={() => setAdding(true)}>+ Nuevo</button></div></F>
-        {adding && <QuickClient onClose={() => setAdding(false)} onSaved={async id => { setAdding(false); const c = await db.clients.get(id); if (c) setF({ ...f, clientId: id, clientName: c.name, clientRuc: c.ruc || '', clientWhatsapp: c.whatsapp || '' }); }} />}
+        <F label="Cliente registrado" wide forId="f-clientId"><div className="row nowrap"><select className="grow" id="f-clientId" value={f.clientId} onChange={e => pickClient(e.target.value)} name="clientId"><option value="">— Cliente nuevo / ocasional (escribe abajo) —</option>{clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div><button type="button" className="btn small client-add" onClick={() => setAdding(true)} data-testid="new-client">+ AÑADIR CLIENTE NUEVO</button></F>
+        {adding && <QuickClientForm onClose={() => setAdding(false)} onSaved={async id => { setAdding(false); const c = await db.clients.get(id); if (c) setF({ ...f, clientId: id, clientName: c.name, clientRuc: c.ruc || '', clientWhatsapp: c.whatsapp || '' }); }} />}
         <F label="Nombre o razón social *"><input {...txt('clientName')} required /></F>
         <F label="RUC"><input {...txt('clientRuc')} inputMode="numeric" /></F>
         <F label="WhatsApp"><input {...txt('clientWhatsapp')} type="tel" placeholder="9XXXXXXXX" /></F>
@@ -151,6 +165,7 @@ export function QuoteView({ id }: { id: string }) {
   return <Page title={q.number} backTo="cotizaciones">
     <div className="card">
       <div className="row"><h2 className="grow">{q.clientName}</h2><Badge k={'q-' + s}>{ST[s]}</Badge></div>
+      <SyncStatusIndicator t="quotes" r={q} />
       <p className="muted">{q.clientRuc ? 'RUC ' + q.clientRuc + ' · ' : ''}{q.clientWhatsapp || 'Sin WhatsApp'} · Fecha {fdate(q.date)} · Válida hasta {fdate(q.validUntil)}</p>
       <p>{q.mode === 'personalizada' ? q.modeLabel : 'Por ' + MODE_LABEL[q.mode].toLowerCase()}{q.material ? ' · ' + q.material : ''}{q.origin ? ` · ${q.origin} → ${q.destination || ''}` : ''}</p>
       <p>{q.quantity} × {money(q.unitPrice)}{q.discount ? ` · desc. ${q.discountType === 'porcentaje' ? q.discount + '%' : money(q.discount)}` : ''}{q.extras?.length ? ` · adicionales ${money(q.extras.reduce((a, e) => a + (e.amount || 0), 0))}` : ''}{q.igv ? ' · + IGV' : ''}</p>

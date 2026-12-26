@@ -11,8 +11,9 @@ import { today } from './logic/format';
 import { isDark, setTheme } from './ui/theme';
 import { COMPANY_FULL, Icon, Logo, LogoFull } from './ui/icons';
 import { QuickAdd } from './pages/home';
-import { SyncPanel, useSyncState } from './pages/sync';
-import { hasConfig, syncNow } from './logic/sync';
+import { SyncPanel } from './pages/sync';
+import { OfflineStatusIndicator } from './ui/registro';
+import { hasConfig } from './logic/sync';
 
 function useSession() {
   const [u, setU] = useState(session.user);
@@ -116,10 +117,7 @@ function Header() {
     const seen = new Set((await db.seen.toArray()).map(s => s.key));
     return (await activeAlerts()).filter(a => !seen.has('r:' + a.key)).length;
   }, [route.join('/')]);
-  const [online, setOnline] = useState(navigator.onLine);
-  const sync = useSyncState();
   const [dark, setDark] = useState(isDark());
-  useEffect(() => { const a = () => setOnline(true), b = () => setOnline(false); addEventListener('online', a); addEventListener('offline', b); return () => { removeEventListener('online', a); removeEventListener('offline', b); }; }, []);
   useEffect(() => { if (f !== 'all' && units.length && !units.find(u => u.id === f)) setF('all'); }, [units.length]);
   return <header className="top">
     <button className="brand" onClick={() => go('inicio')} aria-label="Inicio"><Logo s={34} /><span>P&R GROUP</span></button>
@@ -128,14 +126,7 @@ function Header() {
       {units.map(u => <option key={u.id} value={u.id}>{u.code}</option>)}
     </select>
     <div className="grow" />
-    {(() => {
-      const st = !online ? ['off', 'Sin Internet', 'Sin señal', 'Sin Internet: todo se guarda en el equipo y se sincroniza al volver la señal']
-        : !sync.email ? ['nosync', 'Sin sincronizar', 'Sin nube', 'Este equipo NO está conectado a la nube. ' + (can('copias') ? 'Toca para conectarlo' : 'Avisa al administrador')]
-        : sync.status === 'syncing' ? ['on syncing', 'Sincronizando', 'Subiendo…', 'Sincronizando con la nube']
-        : sync.status === 'error' ? ['nosync', 'Revisar nube', 'Revisar', sync.error || 'Error al sincronizar']
-        : ['on', 'Sincronizado', 'Nube ✓', 'Datos guardados en la nube'];
-      return <button type="button" className={'net ' + st[0]} data-testid="net" title={st[3]} aria-label={st[3]} onClick={() => { if (can('copias')) return go('nube'); toast(st[3], st[0].startsWith('on') ? 'ok' : 'warn'); syncNow(); }}><i /><span className="long">{st[1]}</span><span className="short">{st[2]}</span></button>;
-    })()}
+    <OfflineStatusIndicator />
     <button className="bell" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} data-testid="theme" onClick={() => { setTheme(dark ? 'light' : 'dark'); setDark(!dark); }}>
       <Icon n={dark ? 'sun' : 'moon'} s={22} />
     </button>

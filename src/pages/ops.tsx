@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Client, type Trip, type Rental, type Receivable } from '../db';
-import { alive, can, canUnit, save, session } from '../data';
-import { Badge, Empty, F, Page, Search, Sheet, WaButton, ask, byUnit, go, savedMsg, toast, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
+import { alive, can, canUnit, save, session, uid } from '../data';
+import { Badge, Empty, F, Page, Search, Sheet, WaButton, byUnit, go, useClientName, useClients, useUnitFilter, useUnitName } from '../ui/kit';
 import { Icon } from '../ui/icons';
-import { CrudForm, type Fd } from './crud';
+import { SyncStatusIndicator, confirmSave } from '../ui/registro';
+import { clientError, clientWarnings, findDuplicates, repeatedIds } from '../logic/clients';
+import { CrudForm, previewRows, type Fd } from './crud';
 import { addDays, dtKey, fdate, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
-import { deleteOperation, saveOperation, saveTrips, tripTitle, MATERIALS, MODE_LABEL } from '../logic/ops';
+import { deleteOperation, saveOperation, saveTrips, OP_TABLES, tripTitle, MATERIALS, MODE_LABEL } from '../logic/ops';
 import { info, STATUS_LABEL, type RInfo } from '../logic/receivables';
 
 // ================= CLIENTES =================
@@ -17,12 +19,15 @@ export function Clients() {
     return alive(cs).map(c => ({ c, bal: round2(alive(rs).filter(r => r.clientId === c.id).reduce((a, r) => a + info(r, ps).balance, 0)) }))
       .sort((a, b) => a.c.name.localeCompare(b.c.name));
   }) || [];
+  const rep = useMemo(() => repeatedIds(rows.map(r => r.c)), [rows]);
   const list = rows.filter(r => (r.c.name + ' ' + (r.c.ruc || '') + ' ' + (r.c.whatsapp || '')).toLowerCase().includes(q.toLowerCase()));
   return <Page title="Clientes" actions={<button className="btn primary" onClick={() => go('clientes/nuevo')}>+ Nuevo</button>}>
     <Search value={q} onChange={setQ} placeholder="Buscar por nombre, RUC o celular" />
     {!list.length && <Empty>Aún no hay clientes. Registra el primero con su RUC y WhatsApp.</Empty>}
     <div className="list">{list.map(({ c, bal }) => <button key={c.id} className="item" onClick={() => go('clientes/' + c.id)}>
       <div><b>{c.name}</b><small>{c.ruc ? 'RUC ' + c.ruc : 'Sin RUC'}{c.whatsapp ? ' · ' + c.whatsapp : ''}</small></div>
+      <SyncStatusIndicator t="clients" r={c} compact />
+      {rep.has(c.id) && <Badge k="warn">Posible repetido</Badge>}
       {can('cobranzas') && bal > 0 && <Badge k="warn">{money(bal)}</Badge>}
     </button>)}</div>
   </Page>;
@@ -30,19 +35,22 @@ export function Clients() {
 
 const clientSchema: Fd[] = [
   { k: 'name', l: 'Nombre o razón social', req: true, wide: true },
+  { k: 'kind', l: 'Tipo de cliente', t: 'seg', o: [['persona', 'Persona'], ['empresa', 'Empresa']] },
   { k: 'ruc', l: 'RUC / DNI', hint: f => !f.ruc ? '' : f.ruc.length === 11 ? (validRuc(f.ruc) ? 'RUC válido' : 'RUC con dígito verificador incorrecto') : f.ruc.length === 8 ? 'DNI' : 'El RUC tiene 11 dígitos' },
   { k: 'whatsapp', l: 'WhatsApp', t: 'tel', ph: '9XXXXXXXX' },
-  { k: 'phone', l: 'Teléfono', t: 'tel' },
-  { k: 'email', l: 'Correo', t: 'email' },
-  { k: 'contact', l: 'Persona de contacto' },
-  { k: 'creditDays', l: 'Días de crédito', t: 'number', hint: 'Plazo de pago por defecto para sus viajes y alquileres' },
-  { k: 'address', l: 'Dirección', wide: true },
-  { k: 'notes', l: 'Notas', t: 'textarea' },
+  { k: 'phone', l: 'Teléfono', t: 'tel', adv: true },
+  { k: 'email', l: 'Correo', t: 'email', adv: true },
+  { k: 'contact', l: 'Persona de contacto', adv: true },
+  { k: 'obra', l: 'Obra o proyecto', adv: true },
+  { k: 'creditDays', l: 'Días de crédito', t: 'number', adv: true, hint: 'Plazo de pago por defecto para sus viajes y alquileres' },
+  { k: 'address', l: 'Dirección', wide: true, adv: true },
+  { k: 'notes', l: 'Observaciones', t: 'textarea', adv: true },
 ];
 
 export function ClientForm({ id }: { id?: string }) {
-  return <CrudForm table="clients" id={id} title="Cliente" schema={clientSchema} defaults={{ creditDays: 0 }}
-    validate={f => f.ruc && !/^\d{8}$|^\d{11}$/.test(f.ruc) ? 'El RUC debe tener 11 dígitos (o DNI 8 dígitos)' : null}
+  return <CrudForm table="clients" id={id} title="Cliente" schema={clientSchema} defaults={{ kind: 'empresa', creditDays: 0 }} done={() => 'Cliente guardado'}
+    validate={clientError}
+    warn={async f => [...findDuplicates(f, await db.clients.toArray()).map(d => `Ya existe «${d.client.name}» (${d.why}).`), ...clientWarnings(f)]}
     extra={f => id && <ClientSummary c={f} />} />;
 }
 
@@ -78,14 +86,14 @@ export const dayLabel = (d: string) => d === today() ? 'Hoy' : d === addDays(tod
 
 /** «Repetir viaje»: registra otro viaje igual (mismo cliente, unidad, ruta, material y precio) con la fecha y hora de ahora. */
 export async function repeatTrip(t: Trip, names: { client: string; unit: string }) {
-  const detail = [names.client, names.unit, t.material, t.origin && `${t.origin} → ${t.destination || ''}`, can('precios') ? `${t.trips} viaje(s) · ${money(t.total)}` : `${t.trips} viaje(s)`].filter(Boolean).join('\n');
-  if (!await ask(`¿Registrar otro viaje igual, ahora (${fdate(today())} ${nowTime()})?\n\n${detail}`, 'Sí, repetir')) return null;
-  try {
-    const rec: any = { ...pick(t), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes };
-    const saved = await saveTrips(rec);
-    toast(savedMsg(saved.length > 1 ? `${saved.length} viajes repetidos y guardados por separado` : 'Viaje repetido y guardado'));
-    return saved[0];
-  } catch (e: any) { toast('No se pudo guardar: ' + (e.message || e), 'bad'); return null; }
+  const rec: any = { ...pick(t), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes };
+  const opId = uid();
+  const r = await confirmSave({
+    title: '¿Registrar otro viaje igual, ahora?', ok: 'Sí, repetir', run: () => saveTrips(rec, opId),
+    rows: [['Cliente', names.client], ['Fecha y hora', fdt(rec.date, rec.time)], ['Unidad', names.unit], ...(await previewRows(tripSchema, rec)).filter(([l]) => !['Cliente', 'Fecha', 'Hora', 'Unidad'].includes(l))],
+    done: s => s.length > 1 ? `${s.length} viajes repetidos y guardados por separado` : 'Viaje repetido y guardado',
+  });
+  return r ? r.value[0] : null;
 }
 
 export function Trips() {
@@ -110,7 +118,7 @@ export function Trips() {
       </button>
       {items.map(({ r, st }) => <div key={r.id} className="item trip">
         <button className="tap" onClick={() => go('viajes/' + r.id)}><span className="vt">{tripTitle(r)}</span><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)}{r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></button>
-        <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
+        <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}<SyncStatusIndicator t="trips" r={r} compact /></div>
         <button className="rep" aria-label="Repetir viaje" title="Repetir viaje" data-testid="repeat-btn" onClick={() => repeatTrip(r, { client: cn(r.clientId), unit: un(r.unitId) })}><Icon n="repeat" s={20} /></button>
       </div>)}
     </div>)}</div>
@@ -197,19 +205,24 @@ function DayReschedule({ day, rows, onClose, cn }: { day: string; rows: DayRow[]
   const [who, setWho] = useState('');
   const [d, setD] = useState(addDays(today(), 7));
   const [why, setWhy] = useState('');
-  const [busy, setBusy] = useState(false);
   const sel = rows.filter(x => !who || x.r.clientId === who);
   const amount = round2(sel.reduce((a, x) => a + (x.st?.balance || 0), 0));
   return <Sheet title="Reprogramar deudas del día" onClose={onClose}>
     <p className="muted">Cambia la fecha de pago de todas las deudas pendientes de los viajes del {fdate(day)} a la vez. Las alarmas se recalculan con la nueva fecha.</p>
     <form onSubmit={async e => {
-      e.preventDefault(); if (busy || !sel.length) return; setBusy(true);
+      e.preventDefault(); if (!sel.length) return;
       const reason = (why ? why + ' · ' : '') + `Reprogramación de los viajes del ${fdate(day)}`;
-      for (const x of sel) {
-        const r = await db.receivables.get(x.rec!.id); if (!r || r.dueDate === d) continue;
-        await save('receivables', { ...r, dueDate: d, rescheduled: [...(r.rescheduled || []), { from: r.dueDate, to: d, at: Date.now(), reason, by: session.user?.id }] } as any);
-      }
-      toast(`${sel.length} deuda(s) reprogramada(s) al ${fdate(d)}`); onClose();
+      const ok = await confirmSave({
+        title: 'Reprogramar deudas del día', rows: [['Deudas', String(sel.length)], ['Por cobrar', money(amount)], ['Cliente', who ? cn(who) : 'Todos'], ['Nueva fecha de pago', fdate(d)], ...(why ? [['Motivo', why] as [string, string]] : [])],
+        done: `${sel.length} deuda(s) reprogramada(s) al ${fdate(d)}, guardado`,
+        run: () => db.transaction('rw', [db.receivables, db.audit], async () => {
+          for (const x of sel) {
+            const r = await db.receivables.get(x.rec!.id); if (!r || r.dueDate === d) continue;
+            await save('receivables', { ...r, dueDate: d, rescheduled: [...(r.rescheduled || []), { from: r.dueDate, to: d, at: Date.now(), reason, by: session.user?.id }] } as any);
+          }
+        }),
+      });
+      if (ok) onClose();
     }}>
       <div className="grid">
         {clients.length > 1 && <F label="Cliente"><select value={who} onChange={e => setWho(e.target.value)} id="rs-client">
@@ -220,7 +233,7 @@ function DayReschedule({ day, rows, onClose, cn }: { day: string; rows: DayRow[]
       </div>
       <p><b>{sel.length} deuda(s)</b> por <b>{money(amount)}</b> pasarán a vencer el <b>{fdate(d)}</b>.</p>
       <div className="row end"><button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn primary" disabled={busy || !sel.length} data-testid="rs-save">{busy ? 'Guardando…' : 'Reprogramar ' + sel.length}</button></div>
+        <button className="btn primary" disabled={!sel.length} data-testid="rs-save">{'Reprogramar ' + sel.length}</button></div>
     </form>
   </Sheet>;
 }
@@ -228,17 +241,17 @@ function DayReschedule({ day, rows, onClose, cn }: { day: string; rows: DayRow[]
 const priceHint = (f: any) => f.receivableId ? 'Al guardar se actualiza la cuenta por cobrar vinculada.' : '';
 export const tripSchema: Fd[] = [
   { k: 'clientId', l: 'Cliente', t: 'client', req: true, wide: true },
-  { k: 'date', l: 'Fecha', t: 'date', req: true },
-  { k: 'time', l: 'Hora', t: 'time', req: true },
-  { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
   { k: 'material', l: 'Material', t: 'chips', o: MATERIALS, wide: true },
-  { k: 'origin', l: 'Origen' },
-  { k: 'destination', l: 'Destino' },
   { k: 'trips', l: 'N° de viajes', t: 'stepper', req: true, hint: f => !f.id && Number(f.trips) > 1 ? `Se guardarán ${f.trips} viajes individuales, cada uno con su propia deuda.` : '' },
   { k: 'unitPrice', l: 'Precio por viaje (S/)', t: 'number', perm: 'precios' },
   { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios', hint: priceHint },
   { k: 'payMode', l: 'Forma de pago', t: 'seg', o: [['credito', 'A crédito'], ['contado', 'Pagado al contado']], perm: 'precios' },
-  { k: 'dueDate', l: 'Fecha acordada de pago', t: 'date', perm: 'precios', show: f => f.payMode === 'credito', hint: 'Vacío = según días de crédito del cliente' },
+  { k: 'date', l: 'Fecha', t: 'date', req: true, adv: true },
+  { k: 'time', l: 'Hora', t: 'time', req: true, adv: true },
+  { k: 'unitId', l: 'Unidad', t: 'unit', req: true, adv: true },
+  { k: 'origin', l: 'Origen', adv: true },
+  { k: 'destination', l: 'Destino', adv: true },
+  { k: 'dueDate', l: 'Fecha acordada de pago', t: 'date', perm: 'precios', adv: true, show: f => f.payMode === 'credito', hint: 'Vacío = según días de crédito del cliente' },
   { k: 'obra', l: 'Obra / proyecto', adv: true },
   { k: 'quantity', l: 'Cantidad (m³ / ton)', t: 'number', adv: true },
   { k: 'operator', l: 'Operador / chofer', adv: true },
@@ -260,7 +273,9 @@ function useFrequent() {
   }) || { list: [] as Trip[], byClient: () => undefined };
 }
 
-export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
+/** Registro rápido de un viaje: cliente, material, viajes y precio. Lo demás se llena solo y se puede cambiar en «Información adicional». */
+export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
+  const clients = useClients();
   const cn = useClientName(); const un = useUnitName();
   const freq = useFrequent();
   const [lastClient, setLastClient] = useState<string>(prefill?.clientId || '');
@@ -274,6 +289,8 @@ export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
         setTimeout(() => setLastClient(f.clientId));
         const last = freq.byClient(f.clientId);
         if (last) for (const k of ROUTE_KEYS) if (k !== 'clientId' && (f[k] === undefined || f[k] === '' || f[k] === 0 || k === 'unitPrice' && !Number(f.unitPrice) || k === 'material' && f.material === 'Desmonte' && last.material)) c[k] = (last as any)[k];
+        const obra = clients.find(x => x.id === f.clientId)?.obra;
+        if (obra && !f.obra && !c.obra) c.obra = obra;
         if (last) c.total = round2((Number(f.trips) || 0) * (Number(c.unitPrice ?? f.unitPrice) || 0));
       }
       return c;
@@ -286,7 +303,15 @@ export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
     </div>}
     again={f => fresh({ ...pick(f), trips: f.trips })}
     validate={f => !f.clientId ? 'Elige el cliente' : !f.unitId ? 'Elige la unidad' : f.hourEnd && f.hourStart && f.hourEnd < f.hourStart ? 'El horómetro final no puede ser menor que el inicial' : null}
-    onSave={async f => { const ss = await saveTrips(f); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'viaje', ss[0].id); return ss.length > 1 ? savedMsg(`${ss.length} viajes guardados por separado`) : undefined; }}
+    draft={!prefill}
+    summary={f => [f.date === today() ? 'Hoy' : fdate(f.date), f.time, un(f.unitId), f.origin && `${f.origin} → ${f.destination || ''}`].filter(x => x && x !== '—').join(' · ')}
+    warn={async f => {
+      const same = id ? 0 : alive(await db.trips.where('date').equals(f.date).toArray()).filter(t => t.clientId === f.clientId && t.unitId === f.unitId && t.time === f.time).length;
+      return [...(same ? ['Ya registraste un viaje de este cliente a la misma hora.'] : []), ...(can('precios') && !(Number(f.total) > 0) ? ['El precio está en cero: no se generará ninguna deuda.'] : [])];
+    }}
+    note={f => !can('precios') || !(Number(f.total) > 0) ? undefined : f.payMode === 'contado' ? 'Quedará como pagado al contado.' : id ? 'También se actualiza su cuenta por cobrar.' : 'Se creará su cuenta por cobrar.'}
+    done={f => !f.id && Number(f.trips) > 1 ? `${f.trips} viajes guardados por separado` : 'Viaje guardado'}
+    onSave={(f, opId) => db.transaction('rw', [...OP_TABLES(), db.quotes], async () => { const ss = await saveTrips(f, opId); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'viaje', ss[0].id); })}
     onDelete={id => deleteOperation('viaje', id)}
     extra={f => id && <div className="actions"><button type="button" className="btn primary" onClick={async () => { if (await repeatTrip(f, { client: cn(f.clientId), unit: un(f.unitId) })) go('viajes'); }}><Icon n="repeat" s={18} /> Repetir viaje</button>
       <button type="button" className="btn" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify(pick(f))); go('viajes/nuevo/repetir'); }}>Repetir con cambios</button>
@@ -294,9 +319,8 @@ export function TripForm({ id, prefill }: { id?: string; prefill?: any }) {
 }
 
 async function linkQuote(qid: string, type: 'viaje' | 'alquiler', id: string) {
-  const { save } = await import('../data');
   const q = await db.quotes.get(qid);
-  if (q) await save('quotes', { ...q, status: 'aceptada', convertedTo: { type, id }, history: [...q.history, { at: Date.now(), status: 'aceptada', note: `Convertida en ${type}` }] });
+  if (q && !q.convertedTo) await save('quotes', { ...q, status: 'aceptada', convertedTo: { type, id }, history: [...q.history, { at: Date.now(), status: 'aceptada', note: `Convertida en ${type}` }] });
 }
 
 // ================= ALQUILERES =================
@@ -309,7 +333,7 @@ export function Rentals() {
     <div className="list">{list.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('alquileres/' + r.id)}>
       <div><b>{cn(r.clientId)}</b><small>{fdt(r.startDate, r.startTime)}{r.endDate ? ' al ' + fdt(r.endDate, r.endTime) : ''} · {un(r.unitId)} · {num(r.quantity)} {MODE_LABEL[r.mode]?.toLowerCase()}(s){r.obra ? ' · ' + r.obra : ''}</small></div>
       <div className="right">{can('precios') && <b>{money(r.total)}</b>}
-        {r.status === 'activo' ? <Badge k="info">En curso</Badge> : st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}</div>
+        {r.status === 'activo' ? <Badge k="info">En curso</Badge> : st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}<SyncStatusIndicator t="rentals" r={r} compact /></div>
     </button>)}</div>
   </Page>;
 }
@@ -345,7 +369,9 @@ export function RentalForm({ id, prefill }: { id?: string; prefill?: any }) {
       return { quantity: qty, total: round2((Number(qty) || 0) * (Number(f.rate) || 0) + (Number(f.extras) || 0) - (Number(f.discount) || 0)) };
     }}
     validate={f => !f.clientId ? 'Elige el cliente' : f.endDate && f.endDate < f.startDate ? 'La fecha de fin es anterior al inicio' : f.hmEnd && f.hmStart && f.hmEnd < f.hmStart ? 'Horómetro final menor que el inicial' : null}
-    onSave={async f => { const s = await saveOperation('alquiler', f); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'alquiler', s.id); }}
+    draft={!prefill} done={() => 'Alquiler guardado'}
+    note={f => !can('precios') || f.status !== 'finalizado' || !(Number(f.total) > 0) ? undefined : f.payMode === 'contado' ? 'Quedará como pagado al contado.' : 'Se creará o actualizará su cuenta por cobrar.'}
+    onSave={(f, opId) => db.transaction('rw', [...OP_TABLES(), db.quotes], async () => { const s = await saveOperation('alquiler', id ? f : { ...f, id: opId }); if (prefill?.quoteId && !id) await linkQuote(prefill.quoteId, 'alquiler', s.id); })}
     onDelete={id => deleteOperation('alquiler', id)} />;
 }
 

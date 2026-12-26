@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type DataTable, type MaintPlan } from '../db';
 import { alive, can, save } from '../data';
-import { Badge, Empty, Page, Search, ask, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
+import { Badge, Empty, Page, Search, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
+import { SyncStatusIndicator } from '../ui/registro';
 import { CrudForm, type Fd } from './crud';
 import { dtKey, fdate, fdt, money, num, nowTime, round2, today } from '../logic/format';
 import { docAlerts, fuelStats, logHourmeter, planStatus } from '../logic/ops';
@@ -23,7 +24,7 @@ export function SimpleList<T = any>({ table, title, newPath, path, render, sortK
     <Search value={q} onChange={setQ} />
     {!list.length && <Empty>Sin registros para esta unidad.</Empty>}
     <div className="list">{list.map(r => { const x = render(r); return <button key={r.id} className="item" onClick={() => go(path + r.id)}>
-      <div><b>{x.t}</b>{x.s && <small>{x.s}</small>}</div>{x.r && <div className="right">{x.r}</div>}
+      <div><b>{x.t}</b>{x.s && <small>{x.s}</small>}</div><div className="right">{x.r}<SyncStatusIndicator t={table} r={r} compact /></div>
     </button>; })}</div>
   </Page>;
 }
@@ -58,19 +59,19 @@ export function Fleet() {
 
 const unitSchema: Fd[] = [
   { k: 'code', l: 'Código', req: true, ph: 'HOWO 02' }, { k: 'plate', l: 'Placa' },
-  { k: 'brand', l: 'Marca', req: true }, { k: 'model', l: 'Modelo' }, { k: 'year', l: 'Año' },
-  { k: 'type', l: 'Tipo', ph: 'Volquete 6x4' }, { k: 'capacity', l: 'Capacidad (m³)' },
-  { k: 'hourmeter', l: 'Horómetro actual', t: 'number' }, { k: 'fuelCapacity', l: 'Capacidad del tanque (gal)', t: 'number' },
-  { k: 'active', l: 'Unidad activa', t: 'check' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+  { k: 'brand', l: 'Marca', req: true }, { k: 'model', l: 'Modelo' }, { k: 'year', l: 'Año', adv: true },
+  { k: 'type', l: 'Tipo', ph: 'Volquete 6x4', adv: true }, { k: 'capacity', l: 'Capacidad (m³)', adv: true },
+  { k: 'hourmeter', l: 'Horómetro actual', t: 'number' }, { k: 'fuelCapacity', l: 'Capacidad del tanque (gal)', t: 'number', adv: true },
+  { k: 'active', l: 'Unidad activa', t: 'check' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 export function UnitForm({ id }: { id?: string }) {
   return <CrudForm table="units" id={id} title="Unidad" schema={unitSchema} defaults={{ brand: 'Sinotruk HOWO', model: 'Volquete', hourmeter: 0, active: true }}
     validate={f => !f.code?.trim() ? 'Ingresa el código' : null}
-    onSave={async f => {
+    onSave={async (f, opId) => {
       const dup = alive(await db.units.toArray()).find(u => u.code.trim().toLowerCase() === f.code.trim().toLowerCase() && u.id !== f.id);
       if (dup) throw new Error('Ya existe una unidad con ese código');
       const isNew = !f.id;
-      const u = await save('units', { ...f, code: f.code.trim() });
+      const u = await save('units', { ...f, id: f.id || opId, code: f.code.trim() });
       if (isNew) await save('plans', { unitId: u.id, name: 'Cambio de aceite de motor y filtros', everyHours: 250, lastHourmeter: u.hourmeter || 0, warnHours: 25, active: true } as any);
     }} canDelete={false} />;
 }
@@ -122,7 +123,8 @@ export function FuelForm({ id }: { id?: string }) {
   return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={fuelSchema} defaults={{ date: today(), time: nowTime(), gallons: '', pricePerGallon: '', total: 0 }}
     compute={f => ({ total: round2((Number(f.gallons) || 0) * (Number(f.pricePerGallon) || 0)) })}
     validate={f => !(Number(f.gallons) > 0) ? 'Ingresa los galones' : null}
-    onSave={async f => { await save('fuel', f); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible', undefined, f.time); }} />;
+    done={() => 'Carga de combustible guardada'}
+    onSave={async (f, opId) => { await save('fuel', { ...f, id: f.id || opId }); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible', undefined, f.time); }} />;
 }
 
 // ================= MANTENIMIENTO =================
@@ -159,8 +161,9 @@ export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
   ];
   return <CrudForm table="maintenance" id={id} title="Mantenimiento" schema={schema} defaults={{ date: today(), time: nowTime(), kind: 'preventivo', status: 'realizado', cost: 0, planId: '', ...prefill }}
     validate={f => f.planId && plans.find(p => p.id === f.planId)?.unitId !== f.unitId ? 'El plan elegido es de otra unidad' : null}
-    onSave={async f => {
-      const m = await save('maintenance', f);
+    done={() => 'Mantenimiento guardado'} draft={!prefill}
+    onSave={async (f, opId) => {
+      const m = await save('maintenance', { ...f, id: f.id || opId });
       if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento', undefined, f.time);
       if (f.planId && f.status === 'realizado') { const p = await db.plans.get(f.planId); if (p) await save('plans', { ...p, lastHourmeter: f.hourmeter, lastDate: f.date }); }
       if (f.incidentId) { const i = await db.incidents.get(f.incidentId); if (i) await save('incidents', { ...i, maintenanceId: m.id, status: f.status === 'realizado' ? 'cerrada' : 'en_mantenimiento' }); }
@@ -171,7 +174,7 @@ const planSchema: Fd[] = [
   { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'name', l: 'Nombre', req: true, ph: 'Cambio de aceite' },
   { k: 'everyHours', l: 'Cada cuántas horas', t: 'number' }, { k: 'everyDays', l: 'Cada cuántos días', t: 'number' },
   { k: 'lastHourmeter', l: 'Horómetro del último servicio', t: 'number' }, { k: 'lastDate', l: 'Fecha del último servicio', t: 'date' },
-  { k: 'warnHours', l: 'Avisar con cuántas horas de anticipación', t: 'number' }, { k: 'active', l: 'Plan activo', t: 'check' },
+  { k: 'warnHours', l: 'Avisar con cuántas horas de anticipación', t: 'number', adv: true }, { k: 'active', l: 'Plan activo', t: 'check' },
 ];
 export function PlanForm({ id }: { id?: string }) {
   return <CrudForm table="plans" id={id} title="Plan preventivo" schema={planSchema} defaults={{ active: true, warnHours: 25, lastDate: today() }}
@@ -185,11 +188,11 @@ export function HourList() {
     render={(r: any) => ({ t: `${num(r.value)} h · ${un(r.unitId)}`, s: `${fdt(r.date, r.time)}${r.source ? ' · desde ' + r.source : ''}${r.note ? ' · ' + r.note : ''}` })} />;
 }
 export function HourForm({ id }: { id?: string }) {
-  return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" defaults={{ date: today(), time: nowTime() }}
-    schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true }]}
+  return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" done={() => 'Lectura guardada'}
+    warn={async f => { const u = f.id ? undefined : await db.units.get(f.unitId); return u && f.value < u.hourmeter ? [`La lectura (${num(f.value)}) es menor que la actual (${num(u.hourmeter)}).`] : []; }} defaults={{ date: today(), time: nowTime() }}
+    schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true, adv: true }]}
     onSave={async f => {
       const u = await db.units.get(f.unitId);
-      if (!f.id && u && f.value < u.hourmeter && !(await ask(`La lectura (${f.value}) es menor que la actual (${u.hourmeter}). ¿Guardar igual?`))) throw new Error('Cancelado');
       if (f.id) { await save('hourlogs', f); const max = Math.max(...alive(await db.hourlogs.where('unitId').equals(f.unitId).toArray()).map(h => h.value)); if (u) await save('units', { ...u, hourmeter: max }); }
       else await logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note, f.time);
     }} />;
@@ -204,7 +207,7 @@ export function ExpenseList() {
     render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.category}${r.provider ? ' · ' + r.provider : ''}`, r: <b>{money(r.amount)}</b> })} />;
 }
 export function ExpenseForm({ id }: { id?: string }) {
-  return <CrudForm table="expenses" id={id} title="Gasto" defaults={{ date: today(), time: nowTime(), category: 'Repuestos', amount: '' }}
+  return <CrudForm table="expenses" id={id} title="Gasto" done={() => 'Gasto guardado'} defaults={{ date: today(), time: nowTime(), category: 'Repuestos', amount: '' }}
     schema={[
       { k: 'description', l: 'Descripción', req: true, wide: true }, { k: 'amount', l: 'Monto (S/)', t: 'number', req: true },
       { k: 'category', l: 'Categoría', t: 'select', o: EXPENSE_CATS },
@@ -223,12 +226,12 @@ export function DocList() {
     render={(r: any) => { const a = docAlerts([r])[0]; return { t: `${r.type}: ${r.name}`, s: `${un(r.unitId)}${r.number ? ' · N° ' + r.number : ''}${r.expiryDate ? ' · vence ' + fdate(r.expiryDate) : ''} · ${r.attachmentIds?.length || 0} archivo(s)`, r: a ? <Badge k={a.level}>{a.detail}</Badge> : r.expiryDate ? <Badge k="ok">Vigente</Badge> : null }; }} />;
 }
 export function DocForm({ id }: { id?: string }) {
-  return <CrudForm table="docs" id={id} title="Documento" defaults={{ type: 'SOAT', name: '' }}
+  return <CrudForm table="docs" id={id} title="Documento" done={() => 'Documento guardado'} defaults={{ type: 'SOAT', name: '' }}
     schema={[
       { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'type', l: 'Tipo', t: 'select', o: DOC_TYPES },
-      { k: 'name', l: 'Descripción', req: true, ph: 'SOAT Rímac 2027' }, { k: 'number', l: 'Número' },
-      { k: 'issueDate', l: 'Fecha de emisión', t: 'date' }, { k: 'expiryDate', l: 'Fecha de vencimiento', t: 'date', hint: 'Se avisa 30 días antes' },
-      { k: 'attachmentIds', l: 'Archivos (foto o PDF)', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+      { k: 'name', l: 'Descripción', req: true, ph: 'SOAT Rímac 2027' }, { k: 'number', l: 'Número', adv: true },
+      { k: 'issueDate', l: 'Fecha de emisión', t: 'date', adv: true }, { k: 'expiryDate', l: 'Fecha de vencimiento', t: 'date', hint: 'Se avisa 30 días antes' },
+      { k: 'attachmentIds', l: 'Archivos (foto o PDF)', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
     ]} />;
 }
 
