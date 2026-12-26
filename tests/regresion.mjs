@@ -193,7 +193,7 @@ await step('F-09', 'El chofer no llega a las copias ni ve deudas en avisos y cal
   await A.go('salir'); await A.login('2222', 'Chofer');
   await A.page.locator('[data-testid=net]').click(); await A.page.waitForTimeout(400);
   assert(!A.page.url().includes('nube'), 'El indicador de nube abre las copias');
-  for (const r of ['nube', 'copias']) { await A.go(r); assert((await A.text()).includes('Sin acceso'), r + ' abierto'); }
+  for (const r of ['nube', 'copias']) { await A.go(r); assert(/sin acceso/i.test(await A.text()), r + ' abierto'); }
   for (const r of ['calendario', 'notificaciones', 'inicio']) { await A.go(r); assert(!/S\/|CLIENTE QA: |Vence cobro|Cobranza:/.test(await A.text()), 'Se ven importes en ' + r); }
   assert(!(await A.page.getByText('Exportar todas las alarmas').count()), 'Puede exportar las alarmas de cobranza');
 });
