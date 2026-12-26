@@ -515,11 +515,10 @@ await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y si
   await ctx.setOffline(false);
   await page.waitForTimeout(3500);
   await shot('v2-viajes-claro');
-  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'El modo oscuro no es el predeterminado');
-  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
-  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'No cambió a modo claro');
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'El modo claro no es el predeterminado');
   await go('inicio'); await page.waitForTimeout(600); await shot('v3-inicio-claro');
   await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'No cambió a modo oscuro');
   await go('inicio'); await page.waitForTimeout(800); await shot('v2-inicio-oscuro');
   await page.screenshot({ path: path.join(OUT, 'v2-inicio-oscuro-completo.png'), fullPage: true });
   await go('viajes'); await page.waitForTimeout(500); await shot('v2-viajes-oscuro');
