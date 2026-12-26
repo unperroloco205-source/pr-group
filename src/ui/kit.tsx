@@ -66,12 +66,12 @@ export function Overlays() {
 }
 
 // ---------- layout ----------
-/** Secciones que llevan una máquina recortada de las fotos bajo el título (public/corte-….webp). */
-const PAGE_PHOTO: Record<string, string> = { Viajes: 'viajes', Alquileres: 'alquileres', Mantenimiento: 'taller', Flota: 'viajes' };
+/** Secciones que abren con una foto real de la flota sobre el título (public/foto-….webp). */
+const PAGE_PHOTO: Record<string, string> = { Viajes: 'viajes', Alquileres: 'alquileres', Mantenimiento: 'taller', Flota: 'flota' };
 export function Page({ title, children, actions, backTo, photo = PAGE_PHOTO[title] }: { title: string; children: ReactNode; actions?: ReactNode; backTo?: string | boolean; photo?: string }) {
   return <section className="page">
-    <div className={'page-head' + (photo ? ' photo' : '')}>
-      {photo && <img src={import.meta.env.BASE_URL + `corte-${photo}.webp`} alt="" />}
+    {photo && <img className="page-photo" src={import.meta.env.BASE_URL + `foto-${photo}.webp`} alt="" />}
+    <div className="page-head">
       {backTo !== false && <button className="icon-btn" aria-label="Volver" onClick={() => typeof backTo === 'string' ? go(backTo) : back()}>‹</button>}
       <h1>{title}</h1>
       <div className="grow" />

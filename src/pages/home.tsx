@@ -4,7 +4,6 @@ import { db } from '../db';
 import { alive, can, canUnit, session } from '../data';
 import { Badge, Page, Sheet, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
 import { Icon } from '../ui/icons';
-import { BigTitle } from '../ui/cover';
 import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
 import { repeatTrip } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
@@ -87,20 +86,14 @@ export function Dashboard() {
   const main = d.units[0];
   return <div className="dash">
     <section className="stage">
-      <div className="hero-top">
-        <div className="dash-head">
-          <p>{hi}, {session.user?.name.split(' ')[0] || ''}</p>
-          <BigTitle lines={['GESTIÓN', 'DE FLOTA']} />
-        </div>
-        <img className="clods" src={import.meta.env.BASE_URL + 'terrones.webp'} alt="" />
-        <button className="truck" onClick={() => go(main ? 'unidades/' + main.id : 'flota')} aria-label="Ver unidad">
-          <img src={import.meta.env.BASE_URL + 'howo-real.webp'} alt="Volquete HOWO de P&R GROUP" width={900} height={826} />
-          <span className="beacon" aria-hidden="true"><i /></span>
-        </button>
-        {main && <div className="truck-tag" data-testid="truck-tag"><b>{main.code}</b>{main.plate && <span>{main.plate}</span>}{!!main.hourmeter && <small>{num(main.hourmeter, 0)} h</small>}</div>}
-        <span className="cross" aria-hidden="true" />
-        <img className="ground" src={import.meta.env.BASE_URL + 'tierra.webp'} alt="" />
+      <div className="dash-head">
+        <p>{hi}, {session.user?.name.split(' ')[0] || ''}</p>
+        <h1>Gestión de flota</h1>
       </div>
+      <button className="truck" onClick={() => go(main ? 'unidades/' + main.id : 'flota')} aria-label="Ver unidad">
+        <img src={import.meta.env.BASE_URL + 'foto-inicio.webp'} alt="Volquete HOWO de P&R GROUP cargando en obra" width={1200} height={740} />
+        {main && <span className="truck-tag" data-testid="truck-tag"><b>{main.code}</b>{main.plate && <span>{main.plate}</span>}{!!main.hourmeter && <span>{num(main.hourmeter, 0)} h</span>}</span>}
+      </button>
       <div className="stats">
         {fin && <button className="stat" onClick={() => go('cobranzas')}><span>Te deben</span><b data-testid="hero-total">{sum(d.open)}</b>
           {vencido.length > 0 ? <i className="chip violet">{sum(vencido)} vencido</i> : <i className="chip lime">al día</i>}</button>}
