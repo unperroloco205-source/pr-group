@@ -290,8 +290,8 @@ await step(18, 'Comprobar permisos (operador limitado a HOWO 02)', async () => {
   assert(!nav.includes('Cobros'), 'Operador ve Cobros');
   const units = await page.locator('[data-testid=unit-filter] option').allInnerTexts();
   assert(units.length === 1 && units[0] === 'HOWO 02', 'Operador ve otras unidades: ' + units);
-  await go('cobranzas'); await page.waitForTimeout(300); assert((await text()).includes('Sin acceso'), 'Operador accede a cobranzas');
-  await go('reportes'); await page.waitForTimeout(300); assert((await text()).includes('Sin acceso'), 'Operador accede a reportes');
+  await go('cobranzas'); await page.waitForTimeout(300); assert(/sin acceso/i.test(await text()), 'Operador accede a cobranzas');
+  await go('reportes'); await page.waitForTimeout(300); assert(/sin acceso/i.test(await text()), 'Operador accede a reportes');
   await go('viajes'); await page.waitForTimeout(300);
   const t = await text(); assert(!t.includes('S/') && !t.includes('Constructora'), 'Operador ve importes o viajes de otra unidad: ' + t);
   await go('viajes/nuevo'); await page.waitForTimeout(300);
@@ -515,11 +515,10 @@ await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y si
   await ctx.setOffline(false);
   await page.waitForTimeout(3500);
   await shot('v2-viajes-claro');
-  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'El modo oscuro no es el predeterminado');
-  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
-  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'No cambió a modo claro');
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'El modo claro no es el predeterminado');
   await go('inicio'); await page.waitForTimeout(600); await shot('v3-inicio-claro');
   await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'No cambió a modo oscuro');
   await go('inicio'); await page.waitForTimeout(800); await shot('v2-inicio-oscuro');
   await page.screenshot({ path: path.join(OUT, 'v2-inicio-oscuro-completo.png'), fullPage: true });
   await go('viajes'); await page.waitForTimeout(500); await shot('v2-viajes-oscuro');

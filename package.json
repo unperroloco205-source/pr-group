@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/oswald": "^5.3.1",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "firebase": "^13.5.1",

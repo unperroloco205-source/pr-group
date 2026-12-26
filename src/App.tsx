@@ -11,6 +11,7 @@ import { today } from './logic/format';
 import { isDark, setTheme } from './ui/theme';
 import { COMPANY_FULL, Icon, Logo, LogoFull } from './ui/icons';
 import { QuickAdd } from './pages/home';
+import { LockPicture } from './ui/cover';
 import { SyncPanel, useSyncState } from './pages/sync';
 import { hasConfig, syncNow } from './logic/sync';
 
@@ -32,7 +33,7 @@ function Setup() {
   const [pin2, setPin2] = useState('');
   const [company, setCompany] = useState(COMPANY_FULL);
   const [cloud, setCloud] = useState(false);
-  return <div className="lock">
+  return <div className="lock" data-theme="dark">
     <div className="lock-card">
       <LogoFull />
       <h1>Bienvenido</h1>
@@ -78,21 +79,22 @@ function Lock({ users }: { users: User[] }) {
     } else { setErr('Código incorrecto, intenta de nuevo'); setPin(''); setShake(x => x + 1); navigator.vibrate?.([60, 40, 60]); }
   };
   const press = (d: string) => { const p = (pin + d).slice(0, 8); setPin(p); setErr(''); };
-  return <div className="lock">
+  return <div className="lock cover" data-theme="dark">
+    <LockPicture />
     <div className={'lock-card' + (shake ? ' shake' : '')} key={shake}>
       {ok && <div className="pin-ok" role="status" data-testid="pin-ok">
         <span className="ring"><svg viewBox="0 0 24 24" width="44" height="44"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
         <b>Código verificado</b><small>Bienvenido, {u?.name.split(' ')[0]}</small>
       </div>}
       <LogoFull />
-      <h1 className="lock-title">Acceso seguro</h1>
+      <h1 className="lock-title">Listo para trabajar</h1>
       {users.length > 1 && <select value={u?.id} onChange={e => { setUid(e.target.value); setPin(''); }} aria-label="Usuario">
         {users.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
       </select>}
       {users.length === 1 && <p>{u?.name}</p>}
       <form onSubmit={e => { e.preventDefault(); tryPin(pin); }}>
-        <div className="dots-pin" aria-hidden="true">{Array.from({ length: Math.max(4, pin.length) }, (_, i) => <i key={i} className={i < pin.length ? 'on' : ''} />)}</div>
-        <input id="lock-pin" className="pin secret" type="text" inputMode="numeric" autoComplete="off" value={pin} placeholder="PIN" onChange={e => setPin(e.target.value.replace(/\D/g, ''))} />
+        <div className="pin-field"><div className="dots-pin" aria-hidden="true">{Array.from({ length: Math.max(4, pin.length) }, (_, i) => <i key={i} className={i < pin.length ? 'on' : ''} />)}</div>
+        <input id="lock-pin" className="pin secret" type="text" inputMode="numeric" autoComplete="off" value={pin} aria-label="PIN" onChange={e => setPin(e.target.value.replace(/\D/g, ''))} /></div>
         {err && <p className="err">{err}</p>}
         <div className="pad">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].map(k => <button type="button" key={k} className={k === 'OK' ? 'ok' : ''}
