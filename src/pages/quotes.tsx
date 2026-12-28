@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Quote } from '../db';
 import { alive, getSetting, save } from '../data';
@@ -8,7 +8,8 @@ import { SyncStatus, confirmSave, type PreviewRow } from '../ui/registro';
 import { useDraft } from './crud';
 import { addDays, fdate, money, round2, today } from '../logic/format';
 import { calcQuote, nextQuoteNumber, quoteStatus, MODE_LABEL } from '../logic/ops';
-import { loadPdf, quotePdf, DEFAULT_COMPANY, type Company } from '../logic/pdf';
+import { loadPdf, quotePdf, companyOf, type Company } from '../logic/pdf';
+import { Icon, Letterhead } from '../ui/icons';
 import { quoteMessage, shareFile, download } from '../logic/whatsapp';
 
 const ST: Record<string, string> = { borrador: 'Borrador', enviada: 'Enviada', aceptada: 'Aceptada', rechazada: 'Rechazada', vencida: 'Vencida' };
@@ -21,11 +22,11 @@ export function Quotes() {
   const list = rows.filter(x => (x.number + x.clientName + (x.clientRuc || '') + (x.origin || '') + (x.destination || '')).toLowerCase().includes(q.toLowerCase()))
     .filter(x => st === 'todas' || quoteStatus(x) === st);
   return <Page title="Cotizaciones" actions={<button className="btn primary" onClick={() => go('cotizaciones/nueva')}>+ Cotizar</button>}>
-    <div className="chips">{['todas', 'borrador', 'enviada', 'aceptada', 'rechazada', 'vencida'].map(k => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{k === 'todas' ? 'Todas' : ST[k]}</button>)}</div>
+    <div className="chips scroll">{['todas', 'borrador', 'enviada', 'aceptada', 'rechazada', 'vencida'].map(k => <button key={k} className={st === k ? 'on' : ''} onClick={() => setSt(k)}>{k === 'todas' ? 'Todas' : ST[k]}</button>)}</div>
     <Search value={q} onChange={setQ} placeholder="Buscar número, cliente o ruta" />
     {!list.length && <Empty>No hay cotizaciones. Crea una y envíala por WhatsApp.</Empty>}
     <div className="list">{list.map(x => { const s = quoteStatus(x); return <button key={x.id} className="item" onClick={() => go('cotizaciones/' + x.id)}>
-      <div><b>{x.number} · {x.clientName}</b><small>{fdate(x.date)} · {MODE_LABEL[x.mode]}{x.origin ? ` · ${x.origin} → ${x.destination || ''}` : ''}</small></div>
+      <div><small className="q-num">{x.number}</small><b>{x.clientName}</b><small>{fdate(x.date)} · {MODE_LABEL[x.mode]}{x.origin ? ` · ${x.origin} → ${x.destination || ''}` : ''}</small></div>
       <div className="right"><b>{money(x.total)}</b><Badge k={'q-' + s}>{ST[s]}</Badge><SyncStatus t="quotes" r={x} compact /></div>
     </button>; })}</div>
   </Page>;
@@ -44,7 +45,7 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
   const [adding, setAdding] = useState(false);
   useEffect(() => {
     (async () => {
-      const c: Company = await getSetting('company', DEFAULT_COMPANY);
+      const c = companyOf(await getSetting('company', {}));
       if (id) { const q = await db.quotes.get(id); if (q) setF({ ...q, validDays: undefined }); }
       else if (dupOf) {
         const q = await db.quotes.get(dupOf);
@@ -130,18 +131,40 @@ export function QuoteForm({ id, dupOf }: { id?: string; dupOf?: string }) {
   </Page>;
 }
 
+/** La cotización en pantalla, con el mismo membrete que recibe el cliente en el PDF. */
+function QuoteDoc({ q, c, status }: { q: Quote; c: Company; status: ReactNode }) {
+  const k = calcQuote(q);
+  const service = q.mode === 'personalizada' ? q.modeLabel || 'Servicio' : 'Servicio por ' + (q.mode === 'viajes' ? 'viaje' : MODE_LABEL[q.mode].toLowerCase());
+  return <article className="qdoc" data-testid="quote-doc">
+    <header><Letterhead c={c} /></header>
+    <div className="qdoc-body">
+      <div className="row"><div className="grow"><small>Cliente</small><h2>{q.clientName}</h2></div>{status}</div>
+      <p className="muted small">{[q.clientRuc && (q.clientRuc.length === 8 ? 'DNI ' : 'RUC ') + q.clientRuc, q.clientWhatsapp || 'Sin WhatsApp', q.obra && 'Obra: ' + q.obra].filter(Boolean).join(' · ')}</p>
+      <dl><div><dt>Fecha</dt><dd>{fdate(q.date)}</dd></div><div><dt>Válida hasta</dt><dd>{fdate(q.validUntil)}</dd></div></dl>
+      <ul>
+        <li><div><b>{service}</b><small>{[`${q.quantity} × ${money(q.unitPrice)}`, q.material, q.origin && `${q.origin} → ${q.destination || ''}`].filter(Boolean).join(' · ')}</small></div><span>{money(k.base)}</span></li>
+        {(q.extras || []).filter(e => e.amount).map((e, i) => <li key={i}><div>{e.desc || 'Costo adicional'}</div><span>{money(e.amount)}</span></li>)}
+        {!!k.disc && <li><div>Descuento{q.discountType === 'porcentaje' ? ` ${q.discount}%` : ''}</div><span>- {money(k.disc)}</span></li>}
+        {q.igv && <li><div>IGV 18%</div><span>{money(k.igv)}</span></li>}
+      </ul>
+      <div className="qdoc-total"><span>Total</span><b data-testid="qv-total">{money(q.total)}</b></div>
+    </div>
+  </article>;
+}
+
 export function QuoteView({ id }: { id: string }) {
   const q = useLiveQuery(() => db.quotes.get(id), [id]);
-  const company = useLiveQuery(() => getSetting<Company>('company', DEFAULT_COMPANY));
+  const company = useLiveQuery(async () => companyOf(await getSetting('company', {})));
   // El PDF se prepara al abrir: en iPhone "Compartir" solo funciona si se llama justo al tocar el botón.
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [pdfUrl, setPdfUrl] = useState('');
   useEffect(() => {
     if (!q || !company) return;
-    let url = '';
-    (async () => { await loadPdf(); const b = quotePdf(q, { ...DEFAULT_COMPANY, ...company }, q.unitId ? await db.units.get(q.unitId) : undefined); setPdfBlob(b); url = URL.createObjectURL(b); setPdfUrl(url); })();
-    return () => { if (url) URL.revokeObjectURL(url); };
-  }, [q?.updatedAt, company]);
+    let url = '', gone = false;
+    setPdfBlob(null); setPdfUrl('');
+    (async () => { await loadPdf(); const unit = q.unitId ? await db.units.get(q.unitId) : undefined; if (gone) return; const b = quotePdf(q, company, unit); setPdfBlob(b); url = URL.createObjectURL(b); setPdfUrl(url); })();
+    return () => { gone = true; if (url) URL.revokeObjectURL(url); };
+  }, [q?.id, q?.updatedAt, company]);
   if (!q || !company) return null;
   const s = quoteStatus(q);
   const fname = `${q.number}-${q.clientName.replace(/\W+/g, '-')}.pdf`;
@@ -163,29 +186,30 @@ export function QuoteView({ id }: { id: string }) {
     go(type === 'viaje' ? 'viajes/nuevo/cotizacion' : 'alquileres/nuevo/cotizacion');
   };
   return <Page title={q.number} backTo="cotizaciones">
+    <QuoteDoc q={q} c={company} status={<Badge k={'q-' + s}>{ST[s]}</Badge>} />
     <div className="card">
-      <div className="row"><h2 className="grow">{q.clientName}</h2><Badge k={'q-' + s}>{ST[s]}</Badge></div>
+      <div className="actions send">
+        <WaButton number={q.clientWhatsapp} text={quoteMessage(q, company)} label="Enviar por WhatsApp" onSent={() => { if (q.status === 'borrador') setStatus('enviada', 'Enviada por WhatsApp'); }} />
+        <button className="btn primary" disabled={!pdfBlob} onClick={async () => { if (!pdfBlob) return; const r = await shareFile(pdfBlob, fname, quoteMessage(q, company)); if (r === 'shared' && q.status === 'borrador') await setStatus('enviada', 'PDF compartido'); if (r === 'downloaded') toast('PDF descargado: adjúntalo en WhatsApp'); }}><Icon n="doc" s={20} /> {pdfBlob ? 'Compartir PDF' : 'Preparando PDF…'}</button>
+      </div>
+      <div className="actions minor">
+        {pdfUrl && <a className="btn" href={pdfUrl} target="_blank" rel="noopener">Ver PDF</a>}
+        <button className="btn" disabled={!pdfBlob} onClick={() => pdfBlob && download(pdfBlob, fname)}>Descargar PDF</button>
+        {!q.convertedTo && <button className="btn" onClick={() => go('cotizaciones/editar/' + q.id)}>Editar</button>}
+        <button className="btn" onClick={() => go('cotizaciones/duplicar/' + q.id)}>Duplicar</button>
+      </div>
       <SyncStatus t="quotes" r={q} />
-      <p className="muted">{q.clientRuc ? 'RUC ' + q.clientRuc + ' · ' : ''}{q.clientWhatsapp || 'Sin WhatsApp'} · Fecha {fdate(q.date)} · Válida hasta {fdate(q.validUntil)}</p>
-      <p>{q.mode === 'personalizada' ? q.modeLabel : 'Por ' + MODE_LABEL[q.mode].toLowerCase()}{q.material ? ' · ' + q.material : ''}{q.origin ? ` · ${q.origin} → ${q.destination || ''}` : ''}</p>
-      <p>{q.quantity} × {money(q.unitPrice)}{q.discount ? ` · desc. ${q.discountType === 'porcentaje' ? q.discount + '%' : money(q.discount)}` : ''}{q.extras?.length ? ` · adicionales ${money(q.extras.reduce((a, e) => a + (e.amount || 0), 0))}` : ''}{q.igv ? ' · + IGV' : ''}</p>
-      <h2 data-testid="qv-total">{money(q.total)}</h2>
+    </div>
+    <div className="card">
+      <h3>{q.convertedTo ? 'Trabajo registrado' : s === 'aceptada' ? 'Aceptada: registra el trabajo' : '¿Qué respondió el cliente?'}</h3>
       {q.convertedTo && <p><Badge k="ok">Convertida en {q.convertedTo.type}</Badge> <button className="btn small ghost" onClick={() => go((q.convertedTo!.type === 'viaje' ? 'viajes/' : 'alquileres/') + q.convertedTo!.id)}>Ver</button></p>}
       <div className="actions">
-        <WaButton number={q.clientWhatsapp} text={quoteMessage(q, company.name || 'P&R GROUP')} label="Enviar por WhatsApp" onSent={() => { if (q.status === 'borrador') setStatus('enviada', 'Enviada por WhatsApp'); }} />
-        <button className="btn" disabled={!pdfBlob} onClick={async () => { if (!pdfBlob) return; const r = await shareFile(pdfBlob, fname, quoteMessage(q, company.name)); if (r === 'shared' && q.status === 'borrador') await setStatus('enviada', 'PDF compartido'); if (r === 'downloaded') toast('PDF descargado: adjúntalo en WhatsApp'); }}>{pdfBlob ? 'Compartir PDF' : 'Preparando PDF…'}</button>
-        <button className="btn" disabled={!pdfBlob} onClick={() => pdfBlob && download(pdfBlob, fname)}>Descargar PDF</button>
-        {pdfUrl && <a className="btn" href={pdfUrl} target="_blank" rel="noopener">Ver PDF</a>}
-      </div>
-      <div className="actions">
-        {s !== 'aceptada' && s !== 'rechazada' && <button className="btn primary" onClick={() => setStatus('aceptada', 'Aceptada por el cliente')}>Marcar aceptada</button>}
+        {s !== 'aceptada' && s !== 'rechazada' && <button className="btn dark" onClick={() => setStatus('aceptada', 'Aceptada por el cliente')}>Marcar aceptada</button>}
         {s === 'aceptada' && !q.convertedTo && <>
           <button className="btn primary" onClick={() => convert('viaje')}>Convertir en viaje</button>
           <button className="btn primary" onClick={() => convert('alquiler')}>Convertir en alquiler</button>
         </>}
         {s !== 'rechazada' && !q.convertedTo && <button className="btn" onClick={async () => { if (await ask('¿Marcar como rechazada?')) setStatus('rechazada', 'Rechazada'); }}>Rechazada</button>}
-        {!q.convertedTo && <button className="btn ghost" onClick={() => go('cotizaciones/editar/' + q.id)}>Editar</button>}
-        <button className="btn ghost" onClick={() => go('cotizaciones/duplicar/' + q.id)}>Duplicar</button>
       </div>
       <p className="muted small">Las cotizaciones no generan ingresos ni deudas. Solo al convertirlas en viaje o alquiler se registran.</p>
     </div>

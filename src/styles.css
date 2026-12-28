@@ -704,3 +704,68 @@ h2 { text-transform: none; }
 @media (max-width: 374px), (max-height: 740px) and (max-width: 759px) { .cover .lock-title { font-size: 29px; } }
 .cover .lock-pic video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 40%; opacity: 0; transition: opacity 1.2s ease; }
 .cover .lock-pic video.on { opacity: 1; }
+
+/* ================= Diseño v6: toda la app con el mismo acabado del inicio, y cotización con membrete ================= */
+/* títulos sin foto: franja negra en el celular, igual que los que llevan foto; en la PC, título grande sobre el fondo */
+.page-head > h1 { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; } .page-head > .grow { display: none; } .page-head > .btn { flex: none; }
+.page-head.band { flex-wrap: nowrap; }
+@media (max-width: 759px) {
+  .page-head.band { margin: -14px -12px 14px; padding: 14px 12px; min-height: 72px; background: #15171a; }
+  .page-head.band h1 { --ink: #fff; color: #fff; font-size: 25px; }
+  .page-head.band .icon-btn { background: #2a2d32; color: #fff; box-shadow: none; }
+  .page-head.band .btn:not(.primary), [data-theme=dark] .page-head.band .btn:not(.primary) { background: transparent; color: #fff; border: 1.5px solid #ffffff73; }
+  [data-theme=dark] .page-head.band { background: #1b1d21; }
+}
+/* cifras: la franja negra del inicio en todas las pantallas */
+.kpis, .kpis.three { gap: 0; background: #15171a; border-radius: 16px; padding: 13px 4px; }
+[data-theme=dark] .kpis { background: #24272c; }
+:root .kpis > :is(div, .kpi, button) { background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0 10px; color: #fff; }
+:root .kpis > :is(div, .kpi, button) + * { border-left: 1px solid #ffffff2b; }
+.kpis span, .kpis .kpi span { color: #cfccc3; font-size: 12px; line-height: 1.25; }
+.kpis b, .kpis .kpi b { font-size: clamp(16px, 4.9vw, 22px); line-height: 1.25; margin-top: auto; white-space: nowrap; }
+@media (max-width: 520px) { .card > .kpis.three { margin-inline: -4px; } .kpis.three b { font-size: clamp(14px, 4.4vw, 19px); } :root .kpis.three > div { padding: 0 8px; } }
+.kpis .bad-t, .kpis .kpi.bad b { color: #ff8f8f; } .kpis .ok-t { color: #5fdc98; } .kpis .kpi.warn b { color: #ffcf66; }
+.kpis small { color: #cfccc3; }
+/* formularios: fecha, hora y números van de dos en dos también en el celular */
+@media (max-width: 520px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .grid > * { grid-column: 1 / -1; }
+  .grid > .field:not(.wide):has(> :is(input[type=number], input[type=date], input[type=time])), .grid.halves > .field { grid-column: auto; }
+  .grid input:is([type=date], [type=time]) { padding-inline: 8px; }
+}
+.form > h3 { display: flex; align-items: center; gap: 9px; margin: 22px 0 10px; font-size: 17px; } .form > h3:first-child { margin-top: 2px; }
+.form > h3::before { content: ''; width: 5px; height: 17px; background: var(--gold); flex: none; }
+.empty { display: grid; justify-items: center; gap: 10px; padding: 38px 24px; } .empty p { margin: 0; max-width: 32ch; }
+.empty svg { box-sizing: content-box; padding: 15px; border-radius: 16px; background: var(--gold); color: var(--gold-ink); }
+.btn.dark { background: #15171a; border-color: #15171a; color: #fff; } [data-theme=dark] .card .btn.dark:not(.primary) { background: #f1efe9; border-color: #f1efe9; color: #15171a; }
+.item .q-num { font-weight: 600; letter-spacing: .02em; }
+/* membrete de la empresa */
+.qdoc { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-bottom: 12px; }
+.qdoc > header, .company-card { display: flex; align-items: center; gap: 13px; background: #15171a; color: #fff; padding: 15px 16px; border: 0; border-bottom: 4px solid var(--gold); text-align: left; }
+.qdoc > header img, .company-card img { width: 62px; height: 48px; object-fit: contain; flex: none; }
+.qdoc > header div, .company-card div { display: grid; gap: 1px; flex: 1; }
+.qdoc > header b, .company-card b { font-family: var(--head); font-size: 22px; line-height: 1.15; }
+.qdoc > header div span, .company-card div span { font-size: 11.5px; font-weight: 600; color: var(--gold); }
+.qdoc > header em, .company-card em { font-style: normal; font-weight: 600; font-size: 14px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.company-card { width: 100%; border-radius: 16px; margin-bottom: 14px; } .company-card .chev { font-size: 24px; color: #cfccc3; }
+[data-theme=dark] :is(.qdoc > header, .company-card) { background: #24272c; }
+.qdoc-body { padding: 14px 16px 16px; } .qdoc-body h2 { margin: 0; font-size: 21px; line-height: 1.2; } .qdoc-body .row { align-items: flex-start; flex-wrap: nowrap; }
+.qdoc-body small, .qdoc dt { color: var(--muted); font-size: 13px; }
+.qdoc dl { display: grid; grid-template-columns: 1fr 1fr; margin: 12px 0; padding: 10px 0; border-block: 1px solid var(--line); } .qdoc dd { margin: 0; font-weight: 700; }
+.qdoc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.qdoc li { display: flex; justify-content: space-between; gap: 14px; } .qdoc li small { display: block; } .qdoc li span { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qdoc-total { display: flex; justify-content: space-between; align-items: center; background: var(--gold); color: var(--gold-ink); margin-top: 14px; padding: 9px 14px; border-radius: 10px; font-weight: 700; }
+.qdoc-total b { font-family: var(--head); font-size: 27px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.actions.send { margin-top: 0; } .actions.send .btn { min-height: 54px; flex-basis: 220px; } .actions.minor { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
+/* ficha de la unidad */
+.unit-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .unit-facts > div { display: grid; gap: 3px; justify-items: start; } .unit-facts span { font-size: 13px; color: var(--muted); }
+.unit-facts b { font-family: var(--head); font-size: 24px; line-height: 1.3; white-space: nowrap; } .unit-facts .plate { background: var(--gold); color: var(--gold-ink); border: 2px solid #15171a; border-radius: 7px; padding: 0 10px; font-size: 21px; }
+@media (min-width: 760px) {
+  .page-head.band { margin: 10px 0 18px; } .page-head.band h1 { font-size: 38px; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  .kpis { padding: 18px 10px; } .kpis b, .kpis .kpi b { font-size: 27px; }
+  .actions.minor { grid-template-columns: repeat(4, 1fr); }
+}
+.tbl td:first-child { white-space: normal; min-width: 92px; }
+.tbl th.n { text-align: right; }
+@media (max-width: 374px) { .tile { font-size: 12.5px; gap: 7px; padding: 9px 8px; } }

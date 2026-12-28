@@ -11,7 +11,7 @@ import { exportBackup, importBackup, markBackup, pendingSync, readBackup, type B
 import { syncEnabled, syncNow } from '../logic/sync';
 import { hashPin, salt } from '../logic/auth';
 import { download, shareFile } from '../logic/whatsapp';
-import { DEFAULT_COMPANY, type Company } from '../logic/pdf';
+import { companyOf, type Company } from '../logic/company';
 import { buildIcs } from '../logic/ics';
 import { SyncPanel } from './sync';
 import { confirmSave, type PreviewRow } from '../ui/registro';
@@ -160,26 +160,28 @@ export function UserForm({ id }: { id?: string }) {
 
 // ================= CONFIGURACIÓN =================
 export function Settings() {
-  const { f, setF, txt } = useForm<Company & { extra: string }>({ ...DEFAULT_COMPANY, extra: '' });
-  useEffect(() => { (async () => setF({ ...DEFAULT_COMPANY, ...(await getSetting('company', {})), extra: (await getSetting<number[]>('extraAlarms', [])).join(', ') }))(); }, []);
+  const { f, setF, txt } = useForm<Company & { extra: string }>({ ...companyOf(), extra: '' });
+  useEffect(() => { (async () => setF({ ...companyOf(await getSetting('company', {})), extra: (await getSetting<number[]>('extraAlarms', [])).join(', ') }))(); }, []);
   return <Page title="Configuración">
     <form className="card form" onSubmit={async e => {
       e.preventDefault();
       const { extra, ...c } = f;
       const days = extra.split(/[,\s]+/).filter(Boolean).map(Number).filter(Number.isFinite);
-      const before: any = { ...DEFAULT_COMPANY, ...(await getSetting('company', {})) }, alarms = await getSetting<number[]>('extraAlarms', []);
-      const L: [keyof Company, string][] = [['name', 'Nombre comercial'], ['ruc', 'RUC'], ['phone', 'Teléfono'], ['email', 'Correo'], ['address', 'Dirección'], ['slogan', 'Lema'], ['bank', 'Cuentas bancarias'], ['conditions', 'Condiciones']];
+      const before: any = companyOf(await getSetting('company', {})), alarms = await getSetting<number[]>('extraAlarms', []);
+      const L: [keyof Company, string][] = [['name', 'Razón social'], ['ruc', 'RUC'], ['phone', 'Teléfono'], ['email', 'Correo'], ['address', 'Dirección'], ['slogan', 'Lema'], ['bank', 'Cuentas bancarias'], ['signer', 'Firma de las cotizaciones'], ['conditions', 'Condiciones']];
       const rows: PreviewRow[] = L.filter(([k]) => (before[k] || '') !== ((c as any)[k] || '')).map(([k, l]) => [l, (c as any)[k] || '—', before[k] || '—']);
       if (before.logo !== c.logo) rows.push(['Logo', c.logo ? 'Nuevo' : 'Se quita']);
       if (alarms.join() !== days.join()) rows.push(['Alarmas de cobranza', days.join(', ') || 'Ninguna', alarms.join(', ') || 'Ninguna']);
       await confirmSave({ title: 'Cambios en la configuración', rows, warn: rows.length ? [] : ['No cambiaste ningún dato.'], done: 'Configuración guardada', run: async () => { await setSetting('company', c); await setSetting('extraAlarms', days); } });
     }}>
-      <h3>Datos de la empresa (aparecen en el PDF)</h3>
+      <h3>Datos de la empresa</h3>
+      <p className="muted small">Salen en tus cotizaciones y reportes, en PDF y WhatsApp.</p>
       <div className="grid">
-        <F label="Nombre comercial"><input {...txt('name')} /></F><F label="RUC"><input {...txt('ruc')} /></F>
+        <F label="Razón social" wide><input {...txt('name')} /></F><F label="RUC"><input {...txt('ruc')} inputMode="numeric" maxLength={11} /></F>
         <F label="Teléfono / WhatsApp"><input {...txt('phone')} /></F><F label="Correo"><input {...txt('email')} /></F>
         <F label="Dirección" wide><input {...txt('address')} /></F><F label="Lema" wide><input {...txt('slogan')} /></F>
         <F label="Cuentas bancarias para pago" wide><textarea rows={2} {...txt('bank')} /></F>
+        <F label="Quién firma las cotizaciones (nombre y cargo)" wide><input {...txt('signer')} placeholder="Ej.: Nombre y apellidos, Gerente General" /></F>
         <F label="Condiciones por defecto de cotización" wide><textarea rows={3} {...txt('conditions')} /></F>
       </div>
       <div className="row">

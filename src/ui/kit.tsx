@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Unit, type Client } from '../db';
 import { addFiles, alive, canUnit, remove, session } from '../data';
 import { waLink } from '../logic/whatsapp';
+import { Icon } from './icons';
 import { QuickClientForm } from './QuickClientForm';
 import { SaveConfirmation } from './registro';
 
@@ -71,7 +72,7 @@ export function Overlays() {
 const PAGE_PHOTO: Record<string, string> = { Viajes: 'viajes', Alquileres: 'alquileres', Mantenimiento: 'taller', Flota: 'flota' };
 export function Page({ title, children, actions, backTo, photo = PAGE_PHOTO[title] }: { title: string; children: ReactNode; actions?: ReactNode; backTo?: string | boolean; photo?: string }) {
   return <section className="page">
-    <div className={'page-head' + (photo ? ' photo' : '')}>
+    <div className={'page-head' + (photo ? ' photo' : ' band')}>
       {photo && <img src={import.meta.env.BASE_URL + `foto-${photo}.webp`} alt="" />}
       {backTo !== false && <button className="icon-btn" aria-label="Volver" onClick={() => typeof backTo === 'string' ? go(backTo) : back()}>‹</button>}
       <h1>{title}</h1>
@@ -91,7 +92,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   </div>;
 }
 
-export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
+export const Empty = ({ children }: { children: ReactNode }) => <div className="empty"><Icon n="doc" s={30} /><p>{children}</p></div>;
 export const Badge = ({ k, children }: { k?: string; children: ReactNode }) => <span className={'badge ' + (k || '')}>{children}</span>;
 
 // ---------- formularios ----------

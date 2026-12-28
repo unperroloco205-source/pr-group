@@ -85,8 +85,11 @@ export function UnitDetail({ id }: { id: string }) {
   if (!u) return null;
   return <Page title={u.code} photo="flota" actions={can('flota') && <button className="btn" onClick={() => go('unidades/editar/' + id)}>Editar</button>}>
     <div className="card">
-      <p>{u.brand} {u.model} {u.year || ''} · Placa <b>{u.plate || '—'}</b> · {u.type || ''} {u.capacity ? u.capacity + ' m³' : ''}</p>
-      <p>Horómetro: <b data-testid="unit-hm">{num(u.hourmeter)} h</b></p>
+      <div className="unit-facts">
+        <div><span>Placa</span><b className="plate">{u.plate || '—'}</b></div>
+        <div><span>Horómetro</span><b data-testid="unit-hm">{num(u.hourmeter)} h</b></div>
+      </div>
+      <p className="muted">{[[u.brand, u.model, u.year].filter(Boolean).join(' '), u.type, u.capacity && u.capacity + ' m³'].filter(Boolean).join(' · ')}</p>
       {p && can('precios') && <div className="kpis three">
         <div><span>Ingresos</span><b>{money(p.income)}</b></div><div><span>Costos</span><b>{money(p.cost)}</b></div><div><span>Utilidad</span><b className={p.income - p.cost >= 0 ? 'ok-t' : 'bad-t'}>{money(p.income - p.cost)}</b></div>
       </div>}

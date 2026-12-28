@@ -11,7 +11,7 @@ import { registerPayments, tripTitle } from '../logic/ops';
 import { dayLabel } from './ops';
 import { accountMessage, debtMessage, download } from '../logic/whatsapp';
 import { buildIcs } from '../logic/ics';
-import { DEFAULT_COMPANY } from '../logic/pdf';
+import { companyOf } from '../logic/company';
 
 type Row = { r: Receivable; i: RInfo };
 const FILTERS: [string, string][] = [['abiertas', 'Por cobrar'], ['vencida', 'Vencidas'], ['por_vencer', 'Por vencer'], ['pago_parcial', 'Pago parcial'], ['reprogramada', 'Reprogramadas'], ['pendiente', 'Pendientes'], ['pagada', 'Pagadas'], ['todas', 'Todas']];
@@ -152,7 +152,7 @@ export function ClientAccount({ clientId }: { clientId: string }) {
   const rows = useDebts().filter(x => x.r.clientId === clientId);
   const trips = useTripMap();
   const c = useLiveQuery(() => db.clients.get(clientId), [clientId]);
-  const company = useLiveQuery(() => getSetting('company', DEFAULT_COMPANY));
+  const company = useLiveQuery(async () => companyOf(await getSetting('company', {})));
   const [sheet, setSheet] = useState<'' | 'pay' | 'all'>('');
   const [showPaid, setShowPaid] = useState(false);
   const open = rows.filter(x => x.i.balance > 0).sort((a, b) => oldestFirst(a.r, b.r));
@@ -307,7 +307,7 @@ export function DebtDetail({ id }: { id: string }) {
   }, [id]);
   const un = useUnitName();
   const [sheet, setSheet] = useState<'' | 'pay' | 'full' | 'resch' | 'alarms'>('');
-  const company = useLiveQuery(() => getSetting('company', DEFAULT_COMPANY));
+  const company = useLiveQuery(async () => companyOf(await getSetting('company', {})));
   if (d === undefined) return null;
   if (!d) return <Page title="Deuda"><Empty>No encontrada.</Empty></Page>;
   const { r, i, c } = d;

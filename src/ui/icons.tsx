@@ -1,3 +1,5 @@
+import { splitName, type Company } from '../logic/company';
+
 /** Íconos simples (trazo) para toda la app. */
 const P: Record<string, string> = {
   home: 'M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5',
@@ -54,4 +56,10 @@ export function LogoFull() {
     <b><span className="silver">P&amp;R</span> <span className="cyan">GROUP</span></b>
     <span className="sub"><i />INVERSIONES Y SERVICIOS S.A.C.<i /></span>
   </div>;
+}
+
+/** Membrete: logo, razón social y RUC (cotización en pantalla y menú Más). */
+export function Letterhead({ c }: { c: Company }) {
+  const [big, small] = splitName(c.name);
+  return <><img src={c.logo || MONO()} alt="" /><div><b>{big}</b>{small && <span>{small}</span>}{c.ruc && <em>RUC {c.ruc}</em>}</div></>;
 }

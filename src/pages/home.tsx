@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
-import { alive, can, canUnit, session } from '../data';
+import { alive, can, canUnit, getSetting, session } from '../data';
+import { companyOf } from '../logic/company';
 import { Badge, Page, Sheet, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
-import { Icon } from '../ui/icons';
+import { Icon, Letterhead } from '../ui/icons';
 import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
 import { repeatTrip } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
@@ -145,8 +146,9 @@ export function Dashboard() {
   </div>;
 }
 
-export function Menu({ title, items }: { title: string; items: [string, string, string, string, any?][] }) {
+export function Menu({ title, items, children }: { title: string; items: [string, string, string, string, any?][]; children?: ReactNode }) {
   return <Page title={title} backTo={false}>
+    {children}
     <div className="menu list">{items.filter(i => !i[4] || can(i[4])).map(([k, l, s, ic]) => <button key={k} className="item" onClick={() => go(k)}>
       <span className="mi"><Icon n={ic} s={22} /></span><div><b>{l}</b><small>{s}</small></div><span className="chev">›</span></button>)}</div>
   </Page>;
@@ -158,6 +160,14 @@ export const OpsMenu = () => <Menu title="Operaciones" items={[
   ['cotizaciones', 'Cotizaciones', 'PDF y envío por WhatsApp', 'quote', 'cotizaciones'],
   ['clientes', 'Clientes', 'Datos, RUC, WhatsApp y saldos', 'users', 'clientes'],
 ]} />;
+
+/** Tarjeta con los datos oficiales, para tener el RUC a la mano. */
+function CompanyCard() {
+  const c = useLiveQuery(async () => companyOf(await getSetting('company', {})));
+  if (!c) return null;
+  return can('config') ? <button className="company-card" data-testid="company-card" onClick={() => go('configuracion')}><Letterhead c={c} /><span className="chev">›</span></button>
+    : <div className="company-card" data-testid="company-card"><Letterhead c={c} /></div>;
+}
 
 export const MoreMenu = () => <Menu title="Más" items={[
   ['asistente', 'Asistente', 'Pregunta por viajes, gastos, deudas…', 'chat'],
@@ -177,4 +187,4 @@ export const MoreMenu = () => <Menu title="Más" items={[
   ['historial', 'Historial de cambios', 'Quién cambió qué y cuándo', 'history', 'config'],
   ['ayuda', 'Manual de uso', 'Cómo instalar y usar', 'help'],
   ['salir', 'Bloquear / cambiar usuario', 'Pide PIN para volver a entrar', 'lock'],
-]} />;
+]}><CompanyCard /></Menu>;
