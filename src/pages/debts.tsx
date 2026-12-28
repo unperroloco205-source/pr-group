@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Receivable, type Trip, type Client } from '../db';
-import { alive, getSetting, remove, save, uid } from '../data';
+import { alive, canWrite, getSetting, remove, save, uid } from '../data';
 import { Attachments, Badge, Empty, F, Kpi, Page, Search, Sheet, ask, byUnit, go, toast, useClientName, useUnitFilter, useUnitName, useForm, WaButton } from '../ui/kit';
 import { SyncStatus, confirmSave, type PreviewRow } from '../ui/registro';
 import { CrudForm, MoreInfo, Pick, useFormMode, type Fd } from './crud';
@@ -52,7 +52,7 @@ function DebtList({ clientId, onView }: { clientId?: string; onView?: (v: 'clien
     .sort((a, b) => a.r.dueDate.localeCompare(b.r.dueDate));
   const sum = (a: Row[]) => money(a.reduce((s, x) => s + x.i.balance, 0));
   return <Page title={clientId ? 'Deudas de ' + cn(clientId) : 'Cuentas por cobrar'} backTo={clientId ? undefined : false}
-    actions={<button className="btn primary" onClick={() => go('cobranzas/nueva')}>+ Deuda</button>}>
+    actions={canWrite('cobranzas') && <button className="btn primary" onClick={() => go('cobranzas/nueva')}>+ Deuda</button>}>
     <div className="kpis">
       <Kpi label="Saldo por cobrar" value={sum(open)} onClick={() => setFlt('abiertas')} />
       <Kpi label="Vencido" k="bad" value={sum(open.filter(x => x.i.status === 'vencida'))} onClick={() => setFlt('vencida')} />
@@ -74,7 +74,7 @@ function DebtList({ clientId, onView }: { clientId?: string; onView?: (v: 'clien
         <Badge k={x.i.status}>{STATUS_LABEL[x.i.status]}</Badge>
         <SyncStatus t="receivables" r={x.r} compact />
         {x.i.partial && x.i.status !== 'pago_parcial' && <Badge k="pago_parcial">Parcial</Badge>}
-        {x.i.balance > 0 && <button className="btn small" onClick={() => setPay(x)}>Abonar</button>}
+        {x.i.balance > 0 && canWrite('cobranzas') && <button className="btn small" onClick={() => setPay(x)}>Abonar</button>}
       </div>
     </div>)}</div>
     {pay && <PaymentSheet row={pay} onClose={() => setPay(null)} />}
@@ -123,7 +123,7 @@ function Accounts({ onView }: { onView: (v: 'cliente' | 'deuda') => void }) {
   const [pay, setPay] = useState<Acc | null>(null);
   const list = acc.filter(a => (a.c?.name || '').toLowerCase().includes(q.toLowerCase()));
   const tot = round2(acc.reduce((s, a) => s + a.balance, 0)), over = round2(acc.reduce((s, a) => s + a.over, 0));
-  return <Page title="Cobranzas" backTo={false} actions={<button className="btn primary" onClick={() => go('cobranzas/nueva')}>+ Deuda</button>}>
+  return <Page title="Cobranzas" backTo={false} actions={canWrite('cobranzas') && <button className="btn primary" onClick={() => go('cobranzas/nueva')}>+ Deuda</button>}>
     <div className="kpis">
       <Kpi label="Te deben en total" value={money(tot)} />
       <Kpi label="Vencido" k="bad" value={money(over)} />
@@ -140,7 +140,7 @@ function Accounts({ onView }: { onView: (v: 'cliente' | 'deuda') => void }) {
       </button>
       <div className="acc-actions">
         <button className="btn small" onClick={() => go('cobranzas/cliente/' + a.id)}>Ver detalle</button>
-        <button className="btn small primary" onClick={() => setPay(a)} data-testid="acc-pay">Abonar a la cuenta</button>
+        {canWrite('cobranzas') && <button className="btn small primary" onClick={() => setPay(a)} data-testid="acc-pay">Abonar a la cuenta</button>}
       </div>
     </div>)}</div>
     {pay && <AccountPaySheet name={pay.c?.name || ''} open={pay.open} onClose={() => setPay(null)} />}
@@ -177,8 +177,8 @@ export function ClientAccount({ clientId }: { clientId: string }) {
         <div><span>Viajes por pagar</span><b data-testid="acc-trips">{nTrips}</b></div>
       </div>
       <div className="actions">
-        {bal > 0 && <button className="btn primary" onClick={() => setSheet('pay')} data-testid="acc-pay">Abonar a la cuenta</button>}
-        {bal > 0 && <button className="btn" onClick={() => setSheet('all')}>Pagó todo</button>}
+        {bal > 0 && canWrite('cobranzas') && <button className="btn primary" onClick={() => setSheet('pay')} data-testid="acc-pay">Abonar a la cuenta</button>}
+        {bal > 0 && canWrite('cobranzas') && <button className="btn" onClick={() => setSheet('all')}>Pagó todo</button>}
         {bal > 0 && <WaButton number={c?.whatsapp} text={msg} label="Estado de cuenta" />}
         <button className="btn ghost" onClick={() => go('clientes/' + clientId)}>Ficha del cliente</button>
       </div>
@@ -332,18 +332,18 @@ export function DebtDetail({ id }: { id: string }) {
         <div><span>Saldo</span><b data-testid="balance" className={i.balance > 0 ? 'bad-t' : 'ok-t'}>{money(i.balance)}</b></div>
       </div>
       <div className="actions">
-        {i.balance > 0 && <button className="btn primary" onClick={() => setSheet('pay')}>Registrar abono</button>}
-        {i.balance > 0 && <button className="btn" onClick={() => setSheet('full')}>Marcar pagado</button>}
+        {i.balance > 0 && canWrite('cobranzas') && <button className="btn primary" onClick={() => setSheet('pay')}>Registrar abono</button>}
+        {i.balance > 0 && canWrite('cobranzas') && <button className="btn" onClick={() => setSheet('full')}>Marcar pagado</button>}
         <WaButton number={c?.whatsapp} text={debtMessage(r, c, i.balance, company?.name || 'P&R GROUP', i.status === 'vencida')} />
-        {i.balance > 0 && <button className="btn" onClick={() => setSheet('resch')}>Reprogramar</button>}
-        <button className="btn" onClick={() => setSheet('alarms')}>Alarmas</button>
+        {i.balance > 0 && canWrite('cobranzas') && <button className="btn" onClick={() => setSheet('resch')}>Reprogramar</button>}
+        {canWrite('cobranzas') && <button className="btn" onClick={() => setSheet('alarms')}>Alarmas</button>}
         {i.balance > 0 && <button className="btn" onClick={ics}>Al calendario</button>}
         {r.sourceId && <button className="btn ghost" onClick={() => go((r.sourceType === 'viaje' ? 'viajes/' : 'alquileres/') + r.sourceId)}>Ver {r.sourceType}</button>}
-        {r.sourceType === 'otro' && <button className="btn ghost" onClick={() => go('cobranzas/editar/' + r.id)}>Editar</button>}
+        {r.sourceType === 'otro' && canWrite('cobranzas') && <button className="btn ghost" onClick={() => go('cobranzas/editar/' + r.id)}>Editar</button>}
       </div>
     </div>
     <div className="card">
-      <Attachments ids={r.attachmentIds} onChange={ids => save('receivables', { ...r, attachmentIds: ids })} label="Comprobantes (factura, boleta, guía)" ownerType="receivable" />
+      <Attachments ids={r.attachmentIds} onChange={ids => save('receivables', { ...r, attachmentIds: ids })} label="Comprobantes (factura, boleta, guía)" ownerType="receivable" readOnly={!canWrite('cobranzas')} />
     </div>
     <div className="card">
       <h3>Alarmas programadas</h3>
@@ -355,7 +355,7 @@ export function DebtDetail({ id }: { id: string }) {
       <div className="list">{d.alive.map(p => <div className="item" key={p.id}>
         <div><b>{money(p.amount)}</b><small>{fdt(p.date, p.time)} · {p.method}{p.reference ? ' · ' + p.reference : ''}</small><SyncStatus t="payments" r={p} />
           {!!p.attachmentIds?.length && <Attachments ids={p.attachmentIds} readOnly label="Comprobante" />}</div>
-        <button className="btn small danger ghost" onClick={async () => { if (await ask(`¿Anular el abono de ${money(p.amount)}? Quedará en la papelera y en el historial.`, 'Anular')) { await remove('payments', p.id, 'Abono anulado'); toast('Abono anulado'); } }}>Anular</button>
+        {canWrite('cobranzas') && <button className="btn small danger ghost" onClick={async () => { if (await ask(`¿Anular el abono de ${money(p.amount)}? Quedará en la papelera y en el historial.`, 'Anular')) { await remove('payments', p.id, 'Abono anulado'); toast('Abono anulado'); } }}>Anular</button>}
       </div>)}</div>
     </div>
     <div className="card">

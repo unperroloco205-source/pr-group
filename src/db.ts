@@ -37,6 +37,8 @@ export interface User extends Base {
   unitIds: string[];
   perms: Perm[];
   active: boolean;
+  /** persona invitada: entra desde su propio equipo, no con un PIN en este */
+  acceso?: boolean;
 }
 
 export interface Unit extends Base {

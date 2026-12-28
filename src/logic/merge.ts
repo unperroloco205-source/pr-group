@@ -5,7 +5,7 @@
  */
 import { LOCAL_KEYS } from '../db';
 
-const META = new Set(['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deviceId', 'version', ...LOCAL_KEYS]);
+const META = new Set(['id', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'deviceId', 'version', 'env', ...LOCAL_KEYS]);
 /** Listas que solo crecen: se juntan. */
 const LISTS = new Set(['history', 'rescheduled', 'attachmentIds']);
 /** Datos descriptivos: si chocan queda el más reciente y se anota en el Historial; no hace falta preguntar. */

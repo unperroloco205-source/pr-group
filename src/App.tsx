@@ -15,6 +15,8 @@ import { LockPicture } from './ui/cover';
 import { SyncPanel } from './pages/sync';
 import { OfflineIndicator } from './ui/registro';
 import { hasConfig } from './logic/sync';
+import { esMiembro } from './logic/miembro';
+import { AccesoQuitado, Entrar } from './pages/accesos';
 
 function useSession() {
   const [u, setU] = useState(session.user);
@@ -34,6 +36,8 @@ function Setup() {
   const [pin2, setPin2] = useState('');
   const [company, setCompany] = useState(COMPANY_FULL);
   const [cloud, setCloud] = useState(false);
+  const [invited, setInvited] = useState(false);
+  if (invited) return <Entrar onBack={() => setInvited(false)} />;
   return <div className="lock" data-theme="dark">
     <div className="lock-card">
       <LogoFull />
@@ -41,6 +45,7 @@ function Setup() {
       <p>Primera configuración de este dispositivo. Los datos se guardan en este equipo y funcionan sin Internet.</p>
       {cloud ? <><SyncPanel firstTime /><button className="btn block" onClick={() => setCloud(false)}>Volver</button></> : <>
       {hasConfig() && <button className="btn block" type="button" onClick={() => setCloud(true)} data-testid="setup-cloud">Ya uso la app en otro equipo: traer mis datos</button>}
+      {hasConfig() && <button className="btn block" type="button" onClick={() => setInvited(true)} data-testid="setup-invited">Me dieron un acceso: entrar con mi cuenta</button>}
       <form onSubmit={async e => {
         e.preventDefault();
         if (pin.length < 4) return toast('El PIN debe tener al menos 4 dígitos', 'bad');
@@ -102,7 +107,7 @@ function Lock({ users }: { users: User[] }) {
             onClick={() => k === '⌫' ? setPin(pin.slice(0, -1)) : k === 'OK' ? tryPin(pin) : press(k)}>{k}</button>)}
         </div>
       </form>
-      {hasConfig() && <button type="button" className="link small lock-cloud" onClick={() => setCloud(true)} data-testid="lock-cloud">Traer mis datos de la nube (celular ↔ PC)</button>}
+      {hasConfig() && !esMiembro() && <button type="button" className="link small lock-cloud" onClick={() => setCloud(true)} data-testid="lock-cloud">Traer mis datos de la nube (celular ↔ PC)</button>}
     </div>
     {cloud && <div className="sheet-bg" onClick={e => { if (e.target === e.currentTarget) setCloud(false); }}><div className="sheet" role="dialog">
       <div className="row"><h3 className="grow">Traer mis datos de la nube</h3><button type="button" className="btn ghost small" onClick={() => setCloud(false)} aria-label="Cerrar">✕</button></div>
@@ -149,7 +154,7 @@ const NAV = [
 const SECTION: Record<string, string> = {
   viajes: 'inicio', alquileres: 'inicio', cotizaciones: 'inicio', clientes: 'inicio', operaciones: 'inicio', asistente: 'inicio',
   unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
-  gastos: 'mas', nube: 'mas', reportes: 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
+  gastos: 'mas', nube: 'mas', reportes: 'mas', accesos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
 };
 
 export default function App() {
@@ -188,7 +193,11 @@ export default function App() {
     if (!user || user.role !== 'admin') return;
     getSetting<number>('lastBackup', 0).then(t => { if (Date.now() - t > 7 * 86400000 && t) toast('Hace más de 7 días que no exportas una copia de seguridad', 'warn'); });
   }, [user?.id]);
+  const quitado = useLiveQuery(async () => !!(await db.settings.get('accesoQuitado'))?.value && esMiembro(), []);
   if (!users) return null;
+  if (quitado) return <><AccesoQuitado /><Overlays /></>;
+  if (route[0] === 'entrar') return <><Entrar inv={route[1] && route[2] ? { empresa: route[1], acceso: route[2] } : undefined} /><Overlays /></>;
+  if (esMiembro() && !users.length) return <><Entrar /><Overlays /></>; // se cerró la app antes de crear su PIN
   if (!users.length) return <><Setup /><Overlays /></>;
   if (!user) return <><Lock users={users} /><Overlays /></>;
   const sec = SECTION[route[0]] || route[0];

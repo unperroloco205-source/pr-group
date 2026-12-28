@@ -23,7 +23,7 @@ export async function exportBackup(): Promise<Backup> {
       catch { data[t].push(r); if (!r.deletedAt) damaged.push(r.name || r.id); }
     }
   }
-  data.settings = await db.settings.toArray();
+  data.settings = (await db.settings.toArray()).filter(s => !/^(pub|env):/.test(s.key)); // notas de avance: solo valen en este equipo
   data.audit = await db.audit.toArray();
   const payload = { app: 'P&R GROUP', format: 1, exportedAt: new Date().toISOString(), data };
   return { blob: new Blob([JSON.stringify(payload)], { type: 'application/json' }), damaged };

@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Client, type Trip, type Rental, type Receivable } from '../db';
-import { alive, can, canUnit, save, session, uid } from '../data';
+import { alive, can, canUnit, canWrite, save, session, uid } from '../data';
+import { esMiembro } from '../logic/miembro';
 import { Badge, Empty, F, Page, Search, Sheet, WaButton, byUnit, go, useClientName, useClients, useUnitFilter, useUnitName } from '../ui/kit';
 import { Icon } from '../ui/icons';
 import { SyncStatus, confirmSave } from '../ui/registro';
 import { clientError, clientWarnings, findDuplicates, repeatedIds } from '../logic/clients';
 import { CrudForm, known, useObras, useRecent, previewRows, type Fd } from './crud';
 import { addDays, dtKey, fdate, fdt, money, num, nowTime, round2, today, validRuc } from '../logic/format';
-import { deleteOperation, saveOperation, saveTrips, OP_TABLES, tripTitle, MATERIALS, MODE_LABEL } from '../logic/ops';
+import { deleteOperation, saveOperation, saveTrips, sinPrecio, OP_TABLES, tripTitle, MATERIALS, MODE_LABEL } from '../logic/ops';
 import { info, STATUS_LABEL, type RInfo } from '../logic/receivables';
 
 // ================= CLIENTES =================
@@ -21,7 +22,7 @@ export function Clients() {
   }) || [];
   const rep = useMemo(() => repeatedIds(rows.map(r => r.c)), [rows]);
   const list = rows.filter(r => (r.c.name + ' ' + (r.c.ruc || '') + ' ' + (r.c.whatsapp || '')).toLowerCase().includes(q.toLowerCase()));
-  return <Page title="Clientes" actions={<button className="btn primary" onClick={() => go('clientes/nuevo')}>+ Nuevo</button>}>
+  return <Page title="Clientes" actions={canWrite('clientes') && <button className="btn primary" onClick={() => go('clientes/nuevo')}>+ Nuevo</button>}>
     <Search value={q} onChange={setQ} placeholder="Buscar por nombre, RUC o celular" />
     {!list.length && <Empty>Aún no hay clientes. Registra el primero con su RUC y WhatsApp.</Empty>}
     <div className="list">{list.map(({ c, bal }) => <button key={c.id} className="item" onClick={() => go('clientes/' + c.id)}>
@@ -86,11 +87,11 @@ export const dayLabel = (d: string) => d === today() ? 'Hoy' : d === addDays(tod
 
 /** «Repetir viaje»: registra otro viaje igual (mismo cliente, unidad, ruta, material y precio) con la fecha y hora de ahora. */
 export async function repeatTrip(t: Trip, names: { client: string; unit: string }) {
-  const rec: any = { ...pick(t), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes };
+  const rec: any = sinPrecio({ ...pick(t), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes });
   const opId = uid();
   const r = await confirmSave({
     title: '¿Registrar otro viaje igual, ahora?', ok: 'Sí, repetir', run: () => saveTrips(rec, opId),
-    rows: [['Cliente', names.client], ['Fecha y hora', fdt(rec.date, rec.time)], ['Unidad', names.unit], ...(await previewRows(tripSchema, rec)).filter(([l]) => !['Cliente', 'Fecha', 'Hora', 'Unidad'].includes(l))],
+    rows: [['Cliente', names.client], ['Fecha y hora', fdt(rec.date, rec.time)], ['Unidad', names.unit], ...(await previewRows(tripForm(), rec)).filter(([l]) => !['Cliente', 'Fecha', 'Hora', 'Unidad'].includes(l))],
     done: s => s.length > 1 ? `${s.length} viajes repetidos y guardados por separado` : 'Viaje repetido y guardado',
   });
   return r ? r.value[0] : null;
@@ -122,6 +123,25 @@ export function Trips() {
         <button className="rep" aria-label="Repetir viaje" title="Repetir viaje" data-testid="repeat-btn" onClick={() => repeatTrip(r, { client: cn(r.clientId), unit: un(r.unitId) })}><Icon n="repeat" s={20} /></button>
       </div>)}
     </div>)}</div>
+  </Page>;
+}
+
+/** Viajes que registró una persona invitada y todavía no tienen precio (por eso aún no generan deuda). */
+export async function viajesSinPrecio(): Promise<Trip[]> {
+  const otros = new Set((await db.users.toArray()).filter(u => u.acceso).map(u => u.id));
+  return otros.size ? alive(await db.trips.toArray()).filter(t => t.createdBy && otros.has(t.createdBy) && !t.receivableId && !(t.total > 0)) : [];
+}
+export function TripsNoPrice() {
+  const cn = useClientName(); const un = useUnitName();
+  const [uf] = useUnitFilter();
+  const users = useLiveQuery(() => db.users.toArray()) || [];
+  const list = byUnit(useLiveQuery(viajesSinPrecio) || [], uf).sort((a, b) => dtKey(b).localeCompare(dtKey(a)));
+  return <Page title="Viajes sin precio" backTo="viajes" photo="viajes">
+    <p className="muted">Los registraron personas con acceso limitado. Toca uno, pon el precio y guarda: ahí se crea su cuenta por cobrar.</p>
+    {!list.length && <Empty>Todos los viajes tienen precio.</Empty>}
+    <div className="list">{list.map(r => <button key={r.id} className="item" onClick={() => go('viajes/' + r.id)}>
+      <div><b>{cn(r.clientId)}</b><small>{fdt(r.date, r.time)} · {un(r.unitId)} · {tripTitle(r)}{r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small><small>Registró {users.find(u => u.id === r.createdBy)?.name}</small></div><Badge k="warn">Sin precio</Badge>
+    </button>)}</div>
   </Page>;
 }
 
@@ -170,7 +190,7 @@ export function TripDay({ date }: { date?: string }) {
     {!rows.length && <Empty>No hay viajes registrados este día.</Empty>}
     {rows.length > 0 && <div className="actions">
       <WaButton text={summary(rows)} label="Enviar resumen" />
-      {cob && open.length > 0 && <button className="btn primary" onClick={() => setResch(true)} aria-label="Reprogramar deudas del día">Reprogramar deudas</button>}
+      {canWrite('cobranzas') && open.length > 0 && <button className="btn primary" onClick={() => setResch(true)} aria-label="Reprogramar deudas del día">Reprogramar deudas</button>}
       <button className="btn" onClick={() => go('viajes/nuevo')}>+ Viaje</button>
     </div>}
     {byClient.length > 0 && <div className="card" style={{ marginTop: 12 }}>
@@ -260,6 +280,9 @@ export const tripSchema: Fd[] = [
   { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 
+/** A una persona invitada no se le pide el precio: lo pone la empresa. */
+const tripForm = () => esMiembro() ? tripSchema.filter(d => d.perm !== 'precios').map(d => d.k === 'trips' ? { ...d, hint: '' } : d) : tripSchema;
+
 const ROUTE_KEYS = ['clientId', 'unitId', 'material', 'origin', 'destination', 'unitPrice', 'payMode', 'obra', 'operator'] as const;
 const pick = (t: any) => Object.fromEntries(ROUTE_KEYS.filter(k => t[k] !== undefined && t[k] !== '').map(k => [k, t[k]]));
 
@@ -281,7 +304,7 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
   const obras = useObras(), past = useRecent('trips');
   const [lastClient, setLastClient] = useState<string>(prefill?.clientId || '');
   const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', material: 'Desmonte', ...base });
-  return <CrudForm table="trips" id={id} title="Viaje" schema={tripSchema} sug={{ obra: obras, unitPrice: f => known(past.filter(t => t.clientId === f.clientId), 'unitPrice', 3).map(v => [v, money(Number(v))]) }}
+  return <CrudForm table="trips" id={id} title="Viaje" schema={tripForm()} look={tripSchema} sug={{ obra: obras, unitPrice: f => known(past.filter(t => t.clientId === f.clientId), 'unitPrice', 3).map(v => [v, money(Number(v))]) }}
     defaults={fresh(prefill || {})}
     compute={f => {
       const c: any = { total: round2((Number(f.trips) || 0) * (Number(f.unitPrice) || 0)) };
@@ -308,7 +331,7 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
     summary={f => [f.date === today() ? 'Hoy' : fdate(f.date), f.time, un(f.unitId), f.origin && `${f.origin} → ${f.destination || ''}`].filter(x => x && x !== '—').join(' · ')}
     warn={async f => {
       const same = id ? 0 : alive(await db.trips.where('date').equals(f.date).toArray()).filter(t => t.clientId === f.clientId && t.unitId === f.unitId && t.time === f.time).length;
-      return [...(same ? ['Ya registraste un viaje de este cliente a la misma hora.'] : []), ...(can('precios') && !(Number(f.total) > 0) ? ['El precio está en cero: no se generará ninguna deuda.'] : [])];
+      return [...(same ? ['Ya registraste un viaje de este cliente a la misma hora.'] : []), ...(can('precios') && !esMiembro() && !(Number(f.total) > 0) ? ['El precio está en cero: no se generará ninguna deuda.'] : [])];
     }}
     note={f => !can('precios') || !(Number(f.total) > 0) ? undefined : f.payMode === 'contado' ? 'Quedará como pagado al contado.' : id ? 'También se actualiza su cuenta por cobrar.' : 'Se creará su cuenta por cobrar.'}
     done={f => !f.id && Number(f.trips) > 1 ? `${f.trips} viajes guardados por separado` : 'Viaje guardado'}
@@ -329,7 +352,7 @@ export function Rentals() {
   const rows = useOpsRows<Rental>('rentals');
   const cn = useClientName(); const un = useUnitName();
   const list = [...rows].sort((a, b) => (a.r.status === b.r.status ? 0 : a.r.status === 'activo' ? -1 : 1) || b.r.startDate.localeCompare(a.r.startDate));
-  return <Page title="Alquileres" actions={<button className="btn primary" onClick={() => go('alquileres/nuevo')}>+ Alquiler</button>}>
+  return <Page title="Alquileres" actions={canWrite('alquileres') && <button className="btn primary" onClick={() => go('alquileres/nuevo')}>+ Alquiler</button>}>
     {!list.length && <Empty>No hay alquileres registrados para esta unidad.</Empty>}
     <div className="list">{list.map(({ r, st }) => <button key={r.id} className="item" onClick={() => go('alquileres/' + r.id)}>
       <div><b>{cn(r.clientId)}</b><small>{fdt(r.startDate, r.startTime)}{r.endDate ? ' al ' + fdt(r.endDate, r.endTime) : ''} · {un(r.unitId)} · {num(r.quantity)} {MODE_LABEL[r.mode]?.toLowerCase()}(s){r.obra ? ' · ' + r.obra : ''}</small></div>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type DataTable, type Draft, type Perm } from '../db';
-import { alive, can, canUnit, remove, save, session, uid } from '../data';
+import { alive, can, canUnit, editable, remove, save, session, uid } from '../data';
+import { esMiembro } from '../logic/miembro';
 import { Attachments, ClientSelect, F, Page, UnitSelect, ask, back, toast, useForm } from '../ui/kit';
 import { RecordHistory, SyncStatus, confirmSave, type PreviewRow } from '../ui/registro';
 import { changed, sameValue } from '../logic/merge';
@@ -167,7 +168,8 @@ export function Stamp({ r, t }: { r: any; t: DataTable }) {
     <LiveState t={t} id={r.id} /></p>;
 }
 
-export function CrudForm({ table, id, title, schema: base, sug, defaults = {}, compute, onSave, validate, extra, top, again, canDelete = true, onDelete, warn, note, summary, done, draft = true }: {
+export function CrudForm({ table, id, title, schema: base, sug, defaults = {}, compute, onSave, validate, extra, top, again, canDelete = true, onDelete, warn, note, summary, done, draft = true, look }: {
+  /** campos para la vista de solo mirar, si son distintos */ look?: Fd[];
   table: DataTable; id?: string; title: string; schema: Fd[]; defaults?: any; /** sugerencias por campo, sacadas de lo ya registrado */ sug?: Record<string, (f: any) => Opt[]>;
   /** guarda el registro. opId identifica esta operación: usarlo como id del registro nuevo */
   compute?: (f: any) => any; onSave?: (f: any, opId: string) => Promise<any>; validate?: (f: any) => string | null;
@@ -189,6 +191,7 @@ export function CrudForm({ table, id, title, schema: base, sug, defaults = {}, c
   useEffect(() => { if (id) (db as any)[table].get(id).then((r: any) => { if (r) { orig.current = r; form.setF(r); } setLoaded(true); }); }, [id]);
   useEffect(() => { if (compute && loaded) { const c = compute(form.f); if (c && Object.keys(c).some(k => c[k] !== form.f[k])) form.setF({ ...form.f, ...c }); } }, [JSON.stringify(form.f), loaded]);
   if (!loaded) return null;
+  if (id && !editable(table, orig.current)) return <LookOnly table={table} title={title} schema={look || schema} r={orig.current} extra={extra?.(form.f, form.set as any)} />;
   const submit = async (more: boolean) => {
     let f = form.f; const warns: string[] = [];
     if (id && orig.current) {
@@ -227,7 +230,7 @@ export function CrudForm({ table, id, title, schema: base, sug, defaults = {}, c
       {extra?.(form.f, form.set as any)}
       {id && <><Stamp r={form.f} t={table} /><RecordHistory id={id} /></>}
       <div className="row end sticky-actions">
-        {id && canDelete && <button type="button" className="btn danger ghost" onClick={async () => {
+        {id && canDelete && !esMiembro() && <button type="button" className="btn danger ghost" onClick={async () => {
           if (!await ask('¿Eliminar este registro? Podrás recuperarlo desde la Papelera.', 'Eliminar')) return;
           const err = onDelete ? await onDelete(id) : (await remove(table, id), null);
           if (err) return toast(err, 'bad');
@@ -240,6 +243,18 @@ export function CrudForm({ table, id, title, schema: base, sug, defaults = {}, c
       </div>
     </form>
   </Page>;
+}
+/** El mismo registro para quien solo puede mirarlo. */
+function LookOnly({ table, title, schema, r, extra }: { table: DataTable; title: string; schema: Fd[]; r: any; extra?: ReactNode }) {
+  const rows = useLiveQuery(async () => r ? previewRows(schema.filter(d => d.t !== 'files'), r) : [], [r?.id]) || [];
+  if (!r || (r.unitId && r.unitId !== 'general' && !canUnit(r.unitId))) return <Page title={title}><p className="muted">Este registro no está en tu acceso.</p></Page>;
+  return <Page title={title}><div className="card" data-testid="look-only">
+    <p className="muted small">Solo para mirar.</p>
+    <dl className="confirm-rows">{rows.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>
+    {schema.filter(d => d.t === 'files').map(d => <Attachments key={d.k} ids={r[d.k]} label={d.l} readOnly />)}
+    {extra}
+    <Stamp r={r} t={table} />
+  </div></Page>;
 }
 /** Ruta de cada formulario nuevo, para volver al borrador. */
 const ROUTE: Partial<Record<DataTable, string>> = { trips: 'viajes', rentals: 'alquileres', clients: 'clientes', receivables: 'cobranzas', units: 'unidades', fuel: 'combustible', maintenance: 'mantenimiento', plans: 'planes', hourlogs: 'horometro', expenses: 'gastos', docs: 'documentos', incidents: 'incidencias' };

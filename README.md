@@ -73,6 +73,7 @@ npm test                 # cálculos, copias y permisos (base en memoria)
 npm run test:e2e         # recorrido completo en Chrome
 npm run test:sync        # celular y PC contra el emulador de Firebase, nunca la base real
 npm run test:regresion   # errores graves ya corregidos, con varios equipos
+npm run test:accesos     # personas con acceso limitado y lo que la nube les niega
 npm run test:registro    # cliente rápido, vista previa, sin conexión, conflictos y pagos repetidos
 ```
 

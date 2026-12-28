@@ -19,6 +19,8 @@ import { onLocalChange } from './syncbus';
 import { merge3 } from './merge';
 import { checkOverpaid } from './conflicts';
 import { isAutoPayment } from './ops';
+import { atender, sincronizarMiembro } from './accesos';
+import { esMiembro } from './miembro';
 
 /** 'unreachable': el equipo dice tener Internet, pero la nube no responde (señal muy débil, wifi sin salida…) */
 type Status = 'off' | 'idle' | 'syncing' | 'offline' | 'unreachable' | 'error';
@@ -122,6 +124,17 @@ export async function connect(email: string, password: string, create: boolean) 
   return null;
 }
 
+/** Conexión lista para usar. Con `dueno`, exige que este equipo esté conectado a la cuenta de la empresa. */
+export async function cloud(dueno = true): Promise<{ A: any; F: any; fs: any; auth: any; u: string }> {
+  const f = await init();
+  if (!f) throw new Error('Falta la configuración de Firebase.');
+  if (dueno && (!localStorage.getItem(LS.on) || !f.auth.currentUser || esMiembro())) throw new Error('Primero conecta este equipo a la nube.');
+  return { ...f, u: f.auth.currentUser?.uid };
+}
+export const cloudError = (e: any) => msg(e);
+export async function startCloud() { localStorage.setItem(LS.on, '1'); set({ email: fb?.auth.currentUser?.email, status: 'idle', error: undefined }); await syncNow(); }
+export async function stopCloud() { await withSyncPaused(async () => {}); await disconnect(); set({ lastAt: undefined }); }
+
 /** Registros que este equipo tiene y la nube no, por tabla (para preguntar antes de unir). */
 export interface LocalOnly { total: number; byTable: Record<string, number> }
 let pending: any = null;
@@ -155,7 +168,7 @@ async function joinPlan(f: any, u: string) {
   await Promise.all(DATA_TABLES.map(async t => { cloudAll[t] = (await F.getDocs(F.collection(fs, 'empresas', u, t))).docs.map((d: any) => t === 'units' || t === 'users' || t === 'plans' || t === 'clients' ? JSON.parse(d.data().j) : { id: d.id }); }));
   const cloudIds = new Set(Object.values(cloudAll).flat().map((r: any) => r.id));
   const live = (rows: any[]) => rows.filter((r: any) => !r.deletedAt);
-  const [cUnits, cUsers, cPlans, cClients] = ['units', 'users', 'plans', 'clients'].map(t => live(cloudAll[t]));
+  const [cUnits, cUsers, cPlans, cClients] = ['units', 'users', 'plans', 'clients'].map(t => live(cloudAll[t]).filter((r: any) => !r.acceso)); // un usuario de este equipo no se une con una persona invitada
   const map = new Map<string, string>();
   const drop: [string, string][] = [];
   const pair = (t: string, x: any, m: any) => { if (m && m.id !== x.id && !cloudIds.has(x.id)) { map.set(x.id, m.id); drop.push([t, x.id]); } };
@@ -387,6 +400,12 @@ async function runOnce() {
   const meta = F.doc(fs, 'empresas', u);
   set({ status: 'syncing', error: undefined, warn: undefined });
   try {
+    if (esMiembro()) { // equipo de una persona invitada: no toca los registros de la empresa
+      const r = await sincronizarMiembro(F, fs, u, (e, id, parts) => fetchBlob(F, fs, e, id, parts));
+      const now = Date.now(); localStorage.setItem(LS.lastAt, String(now)); fails = 0; clearTimeout(retryTimer);
+      set({ status: r.bad ? 'error' : 'idle', lastAt: now, up: r.up, down: r.down, email: user.email, nextTry: undefined, error: r.bad ? `${r.bad} registro(s) no se pudieron enviar. Siguen guardados en este equipo.` : undefined });
+      return;
+    }
     // «con Internet» no significa que la nube responda: se le pregunta antes de empezar
     await within(F.getDoc(meta), 12_000);
     // primera vez con las reglas nuevas: se compara todo una vez, porque las versiones anteriores pudieron dejar equipos distintos
@@ -635,13 +654,16 @@ async function runOnce() {
       } catch (e) { if (!navigator.onLine) throw e; fileErr = e; }
     }
     await checkOverpaid(debts);
+    // personas invitadas: recibe lo que registraron y les comparte lo que les toca. Si falla, los datos de la empresa ya están a salvo
+    let accesos = '';
+    try { if (await atender(F, fs, u)) again = true; } catch (e) { if (isNetwork(e)) throw e; accesos = 'No se pudieron actualizar los accesos de otras personas: ' + msg(e); }
     if (meanwhile) again = true; // falta bajar lo nuevo de los otros equipos
     if (fileErr) throw new Error('Tus registros ya están en la nube, pero falta subir algún archivo adjunto. Se reintentará solo. ' + msg(fileErr));
 
     const now = Date.now();
     localStorage.setItem(LS.lastAt, String(now));
     const warn = damaged ? `${damaged} archivo(s) adjunto(s) de este equipo están dañados y no se pudieron subir. Vuelve a adjuntarlos.`
-      : filesPending ? `${filesPending} archivo(s) adjunto(s) aún no terminan de bajar. Se reintentará solo.` : undefined;
+      : filesPending ? `${filesPending} archivo(s) adjunto(s) aún no terminan de bajar. Se reintentará solo.`  : accesos || undefined;
     const bad = await db.syncerr.count();
     fails = 0; clearTimeout(retryTimer);
     if (bad) set({ status: 'error', lastAt: now, up, down, email: user.email, warn, error: `${bad} registro(s) no se pudieron subir. Siguen guardados en este equipo.`, nextTry: undefined });

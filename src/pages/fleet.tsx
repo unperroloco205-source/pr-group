@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type DataTable, type MaintPlan, type Unit } from '../db';
-import { alive, can, save } from '../data';
+import { alive, can, editable, save } from '../data';
+import { esMiembro } from '../logic/miembro';
 import { Badge, Empty, Page, Search, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
 import { SyncStatus } from '../ui/registro';
 import { Icon } from '../ui/icons';
@@ -22,7 +23,7 @@ export function SimpleList<T = any>({ table, title, newPath, path, render, sortK
   const rows: any[] = useLiveQuery(async () => byUnit(alive(await db.table(table).toArray() as any[]), uf), [uf, table]) || [];
   const list = rows.filter(r => !q || (filter ? filter(r, q.toLowerCase()) : JSON.stringify(r).toLowerCase().includes(q.toLowerCase())))
     .sort((a: any, b: any) => sortKey === 'date' ? dtKey(b).localeCompare(dtKey(a)) : String(b[sortKey] || '').localeCompare(String(a[sortKey] || '')) || b.createdAt - a.createdAt);
-  return <Page title={title} actions={<button className="btn primary" onClick={() => go(newPath)}>+ Nuevo</button>}>
+  return <Page title={title} actions={editable(table) && <button className="btn primary" onClick={() => go(newPath)}>+ Nuevo</button>}>
     {top?.(rows)}
     <Search value={q} onChange={setQ} />
     {!list.length && <Empty>Sin registros para esta unidad.</Empty>}
@@ -90,13 +91,13 @@ export function UnitDetail({ id }: { id: string }) {
         <div><span>Horómetro</span><b data-testid="unit-hm">{num(u.hourmeter)} h</b></div>
       </div>
       <p className="muted">{[[u.brand, u.model, u.year].filter(Boolean).join(' '), u.type, u.capacity && u.capacity + ' m³'].filter(Boolean).join(' · ')}</p>
-      {p && can('precios') && <div className="kpis three">
+      {p && can('precios') && (!esMiembro() || can('reportes')) && <div className="kpis three">
         <div><span>Ingresos</span><b>{money(p.income)}</b></div><div><span>Costos</span><b>{money(p.cost)}</b></div><div><span>Utilidad</span><b className={p.income - p.cost >= 0 ? 'ok-t' : 'bad-t'}>{money(p.income - p.cost)}</b></div>
       </div>}
-      {p && <p className="muted">{p.trips} viajes · {p.rentals} alquileres · {num(p.gallons)} gal · {p.maint} mantenimientos{can('precios') && p.hours ? ` · costo por hora ${money(p.cost / p.hours)}` : ''}</p>}
+      {p && !esMiembro() && <p className="muted">{p.trips} viajes · {p.rentals} alquileres · {num(p.gallons)} gal · {p.maint} mantenimientos{can('precios') && p.hours ? ` · costo por hora ${money(p.cost / p.hours)}` : ''}</p>}
     </div>
     <div className="tiles">
-      {[['viajes', 'Viajes'], ['alquileres', 'Alquileres'], ['combustible', 'Combustible'], ['mantenimiento', 'Mantenimiento'], ['horometro', 'Horómetro'], ['documentos', 'Expediente / documentos'], ['checklist', 'Checklist'], ['gastos', 'Gastos']]
+      {[['viajes', 'Viajes'], ['alquileres', 'Alquileres'], ['combustible', 'Combustible'], ['mantenimiento', 'Mantenimiento'], ['horometro', 'Horómetro'], ['documentos', 'Expediente / documentos'], ['checklist', 'Checklist'], ['gastos', 'Gastos']].filter(([k]) => can(k as any))
         .map(([k, l]) => <button key={k} className="tile" onClick={() => { setUnitFilter(id); go(k); }}><Icon n={TILE_ICON[k]} s={22} />{l}</button>)}
     </div>
   </Page>;
@@ -123,13 +124,16 @@ const unitAdv = (n: number) => n < 2;
 const hmHint = (units: Unit[]) => (f: any) => { const u = units.find(x => x.id === f.unitId); return u?.hourmeter ? `Última lectura: ${num(u.hourmeter)} h` : ''; };
 const hmWarn = (units: Unit[], f: any, id?: string) => { const u = units.find(x => x.id === f.unitId); return !id && f.hourmeter && u && f.hourmeter < u.hourmeter ? [`El horómetro (${num(f.hourmeter)} h) es menor que la última lectura (${num(u.hourmeter)} h).`] : []; };
 
+/** Quien carga combustible o lleva el volquete al taller sabe cuánto pagó: puede anotarlo aunque no vea los demás importes. */
+const paga = () => esMiembro() ? undefined : 'precios' as const;
+
 export function FuelForm({ id }: { id?: string }) {
   const units = useUnits(), un = useUnitName(), past = useRecent('fuel');
   const schema: Fd[] = [
     { k: 'unitId', l: 'Unidad', t: 'unit', req: true, adv: unitAdv(units.length) },
     { k: 'gallons', l: 'Galones cargados', t: 'chipnum', req: true, o: known(past, 'gallons', 4).map(v => [v, num(Number(v)) + ' gal']) },
-    { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'chipnum', perm: 'precios', o: soles(known(past, 'pricePerGallon', 3)) },
-    { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios' },
+    { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'chipnum', perm: paga(), o: soles(known(past, 'pricePerGallon', 3)) },
+    { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: paga() },
     { k: 'hourmeter', l: 'Horómetro al cargar', t: 'number', hint: hmHint(units) },
     { k: 'leftover', l: 'Sobrante en tanque antes de cargar (gal)', t: 'number', hint: 'Sirve para calcular el consumo real' },
     { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' },
@@ -156,7 +160,7 @@ export function MaintList() {
   }, [uf]) || [];
   return <SimpleList table="maintenance" title="Mantenimiento" newPath="mantenimiento/nuevo" path="mantenimiento/"
     top={() => <div className="card">
-      <div className="row"><h3 className="grow">Alertas preventivas</h3><button className="btn small" onClick={() => go('planes/nuevo')}>+ Plan</button></div>
+      <div className="row"><h3 className="grow">Alertas preventivas</h3>{editable('plans') && <button className="btn small" onClick={() => go('planes/nuevo')}>+ Plan</button>}</div>
       {!plans.length && <p className="muted">Sin planes. Crea uno, por ejemplo “Cambio de aceite cada 250 h”.</p>}
       <div className="list">{plans.map(({ p, s }) => <button key={p.id} className="item" onClick={() => go('planes/' + p.id)}>
         <div><b>{p.name}</b><small>{un(p.unitId)}{p.everyHours ? ` · cada ${p.everyHours} h (próximo a ${num(s.nextH)} h)` : ''}{p.everyDays ? ` · cada ${p.everyDays} días${s.nextD ? ' (' + fdate(s.nextD) + ')' : ''}` : ''}</small></div>
@@ -177,7 +181,7 @@ export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
     { k: 'kind', l: 'Tipo', t: 'seg', o: [['preventivo', 'Preventivo'], ['correctivo', 'Correctivo']] },
     { k: 'status', l: 'Estado', t: 'seg', o: [['realizado', 'Realizado'], ['programado', 'Programado']] },
     { k: 'hourmeter', l: 'Horómetro', t: 'chipnum', req: true, o: f => { const u = units.find(x => x.id === f.unitId); return u?.hourmeter ? [[String(u.hourmeter), `Última lectura: ${num(u.hourmeter)} h`]] : []; } },
-    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: 'precios' },
+    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: paga() },
     { k: 'planId', l: 'Plan preventivo que reinicia', t: 'pick', show: f => plans.some(p => p.unitId === f.unitId), o: f => [['', 'Ninguno'], ...plans.filter(p => p.unitId === f.unitId || p.id === f.planId).map(p => [p.id, p.name] as [string, string])] },
     { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' },
     { k: 'date', l: 'Fecha', t: 'date', req: true, adv: f => f.status !== 'programado' }, { k: 'time', l: 'Hora', t: 'time', adv: true },
@@ -190,6 +194,7 @@ export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
     onSave={async (f, opId) => {
       const m = await save('maintenance', { ...f, id: f.id || opId });
       if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento', undefined, f.time);
+      if (esMiembro()) return; // el plan y la incidencia los actualiza la empresa al recibirlo
       if (f.planId && f.status === 'realizado') { const p = await db.plans.get(f.planId); if (p) await save('plans', { ...p, lastHourmeter: f.hourmeter, lastDate: f.date }); }
       if (f.incidentId) { const i = await db.incidents.get(f.incidentId); if (i) await save('incidents', { ...i, maintenanceId: m.id, status: f.status === 'realizado' ? 'cerrada' : 'en_mantenimiento' }); }
     }} />;
@@ -218,6 +223,7 @@ export function HourForm({ id }: { id?: string }) {
     schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true, adv: true }]}
     onSave={async f => {
       const u = await db.units.get(f.unitId);
+      if (f.id && esMiembro()) { await save('hourlogs', f); return; }
       if (f.id) { await save('hourlogs', f); const max = Math.max(...alive(await db.hourlogs.where('unitId').equals(f.unitId).toArray()).map(h => h.value)); if (u) await save('units', { ...u, hourmeter: max }); }
       else await logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note, f.time);
     }} />;

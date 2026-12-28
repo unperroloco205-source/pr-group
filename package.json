@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:sync": "node tests/sync.mjs http://localhost:4173/",
     "test:registro": "node tests/registro.mjs http://localhost:4173/",
+    "test:accesos": "node tests/accesos.mjs http://localhost:4173/",
     "test:regresion": "node tests/regresion.mjs http://localhost:4173/",
     "emulador": "npx --yes firebase-tools@15.40.0 emulators:start --only auth,firestore --project demo-prgroup"
   },

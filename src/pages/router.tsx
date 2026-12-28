@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
-import { can } from '../data';
+import { can, canWrite } from '../data';
+import { esMiembro } from '../logic/miembro';
 import type { Perm } from '../db';
 import { Empty, Page } from '../ui/kit';
 import { Dashboard, MoreMenu, OpsMenu } from './home';
-import { ClientForm, Clients, RentalForm, Rentals, TripDay, QuickTripForm, Trips } from './ops';
+import { ClientForm, Clients, RentalForm, Rentals, TripDay, QuickTripForm, Trips, TripsNoPrice } from './ops';
+import { AccesoForm, Accesos, MiAcceso } from './accesos';
 import { DebtDetail, DebtForm, Debts, ClientAccount } from './debts';
 import { QuoteForm, QuoteView, Quotes } from './quotes';
 import { DocForm, DocList, ExpenseForm, ExpenseList, Fleet, FuelForm, FuelList, HourForm, HourList, MaintForm, MaintList, PlanForm, UnitDetail, UnitForm } from './fleet';
@@ -26,19 +28,21 @@ const PERM: Record<string, Perm> = {
   viajes: 'viajes', alquileres: 'alquileres', clientes: 'clientes', cotizaciones: 'cotizaciones', cobranzas: 'cobranzas',
   gastos: 'gastos', combustible: 'combustible', mantenimiento: 'mantenimiento', planes: 'mantenimiento', horometro: 'horometro',
   documentos: 'documentos', checklist: 'checklist', incidencias: 'checklist', reportes: 'reportes', usuarios: 'usuarios',
-  configuracion: 'config', papelera: 'config', historial: 'config', copias: 'copias', nube: 'copias',
+  configuracion: 'config', papelera: 'config', historial: 'config', copias: 'copias', nube: 'copias', accesos: 'usuarios',
 };
 
 export function Router({ route }: { route: string[] }) {
   const [p, a, b] = route;
   if (PERM[p] && !can(PERM[p])) return <Page title="Sin acceso"><Empty>Tu usuario no tiene permiso para esta sección. Pide acceso al administrador.</Empty></Page>;
+  // una persona invitada solo registra lo que le permitieron; lo demás lo mira
+  if (esMiembro() && ([...NEW, 'editar', 'duplicar'].includes(a) || b === 'nuevo') && (p === 'planes' || !PERM[p] || !canWrite(PERM[p]))) return <Page title="Sin acceso"><Empty>Tu acceso es solo para mirar esta sección.</Empty></Page>;
   switch (p) {
     case 'inicio': return <Dashboard />;
     case 'operaciones': return <OpsMenu />;
     case 'mas': return <MoreMenu />;
     case 'flota': return <Fleet />;
     case 'clientes': return crud(a, b, Clients, ClientForm);
-    case 'viajes': if (a === 'dia') return <TripDay key={b} date={b} />; return crud(a, b, Trips, QuickTripForm);
+    case 'viajes': if (a === 'sin-precio' && can('precios')) return <TripsNoPrice />; if (a === 'dia') return <TripDay key={b} date={b} />; return crud(a, b, Trips, QuickTripForm);
     case 'alquileres': return crud(a, b, Rentals, RentalForm);
     case 'cotizaciones':
       if (!a) return <Quotes />;
@@ -69,6 +73,8 @@ export function Router({ route }: { route: string[] }) {
     case 'calendario': return <Calendar />;
     case 'notificaciones': return <Notifications />;
     case 'usuarios': return crud(a, b, Users, UserForm);
+    case 'accesos': return !a ? <Accesos /> : <AccesoForm key={a} id={NEW.includes(a) ? undefined : a} />;
+    case 'mi-acceso': return <MiAcceso />;
     case 'configuracion': return <Settings />;
     case 'copias': return <Backups />;
     case 'nube': return <Backups focus="sync" />;

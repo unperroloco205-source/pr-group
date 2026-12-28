@@ -102,13 +102,14 @@ export function Calendar() {
 
 // ================= USUARIOS =================
 export function Users() {
-  const users = useLiveQuery(async () => alive(await db.users.toArray())) || [];
+  const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => !u.acceso)) || [];
   const units = useUnits();
   return <Page title="Usuarios y permisos" actions={<button className="btn primary" onClick={() => go('usuarios/nuevo')}>+ Usuario</button>}>
     <div className="list">{users.map(u => <button key={u.id} className="item" onClick={() => go('usuarios/' + u.id)}>
       <div><b>{u.name}</b><small>{u.role === 'admin' ? 'Administrador principal' : u.role === 'socio' ? 'Segundo usuario' : 'Operador'} · {u.unitIds?.length ? u.unitIds.map(id => units.find(x => x.id === id)?.code).join(', ') : 'Todas las unidades'}</small></div>
       {!u.active && <Badge>Inactivo</Badge>}
     </button>)}</div>
+    <button className="item" onClick={() => go('accesos')}><div><b>¿Entrará desde su propio celular?</b><small>Dale un acceso propio: ve solo lo que tú permitas</small></div><span className="chev">›</span></button>
     <p className="muted small">Cada persona entra con su PIN en este dispositivo. El operador solo ve las unidades y funciones asignadas, sin importes ni cobranzas salvo que se lo permitas.</p>
   </Page>;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { db, type CheckState } from '../db';
-import { save } from '../data';
+import { canWrite, editable, save } from '../data';
 import { Attachments, Badge, F, Page, UnitSelect, back, go, useForm, useUnitName } from '../ui/kit';
 import { confirmSave, type PreviewRow } from '../ui/registro';
 import { CrudForm, useDraft } from './crud';
@@ -76,7 +76,7 @@ export function ChecklistForm({ id }: { id?: string }) {
         </>}
       </div>)}</div>
       <F label="Observaciones generales" wide><textarea rows={2} {...txt('notes')} /></F>
-      <div className="row end sticky-actions"><button type="button" className="btn ghost" onClick={back}>Cancelar</button><button className="btn primary">Guardar inspección</button></div>
+      <div className="row end sticky-actions"><button type="button" className="btn ghost" onClick={back}>Cancelar</button>{editable('checklists', id ? f : undefined) && <button className="btn primary">Guardar inspección</button>}</div>
     </form>
   </Page>;
 }
@@ -98,6 +98,6 @@ export function IncidentForm({ id }: { id?: string }) {
     ]}
     extra={f => f.id && <div className="row">
       {f.maintenanceId ? <button type="button" className="btn" onClick={() => go('mantenimiento/' + f.maintenanceId)}>Ver orden de mantenimiento</button>
-        : <button type="button" className="btn primary" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify({ unitId: f.unitId, kind: 'correctivo', status: 'programado', description: f.title, incidentId: f.id })); go('mantenimiento/nuevo/incidencia'); }}>Crear orden de mantenimiento</button>}
+        : canWrite('mantenimiento') && <button type="button" className="btn primary" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify({ unitId: f.unitId, kind: 'correctivo', status: 'programado', description: f.title, incidentId: f.id })); go('mantenimiento/nuevo/incidencia'); }}>Crear orden de mantenimiento</button>}
     </div>} />;
 }

@@ -1,16 +1,21 @@
 import { db, type Trip, type Rental, type Quote, type Unit, type MaintPlan, type Doc, type Fuel, type Receivable, type Payment, type DataTable } from '../db';
 import { save, remove, restore, alive, can, getSetting, setSetting, uid } from '../data';
+import { esMiembro } from './miembro';
 import { addDays, diffDays, money, round2, today, fdate } from './format';
 
 /** Título de un viaje para cobranzas: «VIAJE DE DESMONTE». */
 export const tripTitle = (t: { material?: string; trips?: number }) => (t.trips && t.trips > 1 ? `${t.trips} VIAJES` : 'VIAJE') + (t.material?.trim() ? ' DE ' + t.material.trim().toUpperCase() : '');
 export const MATERIALS = ['Desmonte', 'Afirmado', 'Arena', 'Piedra', 'Hormigón', 'Tierra'];
 
+/** Una persona invitada registra el viaje; el precio y la deuda los pone la empresa. */
+export const sinPrecio = <T,>(r: T): T => esMiembro() ? { ...r, unitPrice: 0, total: 0, payMode: 'credito', dueDate: undefined, receivableId: undefined, quoteId: undefined } : r;
+
 /**
  * Guarda viajes nuevos: si el N° de viajes es 2 o más, se registran como viajes INDIVIDUALES
  * (uno por viaje, cada uno con su propia deuda). Al editar un viaje existente se guarda tal cual.
  */
-export async function saveTrips(rec: any, opId?: string): Promise<any[]> {
+export async function saveTrips(rec0: any, opId?: string): Promise<any[]> {
+  const rec = sinPrecio(rec0);
   const n = Math.max(1, Math.round(Number(rec.trips) || 1));
   if (rec.id) return [await saveOperation('viaje', rec)];
   const ids = Array.from({ length: n }, (_, i) => partId(opId || uid(), i));
@@ -159,6 +164,13 @@ export async function restoreRecord(table: DataTable, id: string): Promise<strin
 
 export async function logHourmeter(unitId: string, date: string, value: number, source?: string, note?: string, time?: string) {
   if (!value) return;
+  if (esMiembro()) {
+    // la empresa anota la lectura al recibir el registro; aquí solo se muestra al día
+    if (source === 'manual') await save('hourlogs', { unitId, date, time, value, source, note } as any);
+    const u = await db.units.get(unitId);
+    if (u && value > (u.hourmeter || 0)) await db.units.update(unitId, { hourmeter: value });
+    return;
+  }
   const d = new Date();
   await save('hourlogs', { unitId, date, time: time || `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, value, source, note } as any);
   const u = await db.units.get(unitId);

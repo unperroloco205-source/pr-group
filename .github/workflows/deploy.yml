@@ -52,6 +52,8 @@ jobs:
         run: npm run test:regresion
       - name: Pruebas de registro rápido y trabajo sin conexión
         run: npm run test:registro
+      - name: Pruebas de accesos limitados y reglas de la nube
+        run: npm run test:accesos
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

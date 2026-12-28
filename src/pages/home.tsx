@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
-import { alive, can, canUnit, getSetting, session } from '../data';
+import { alive, can, canUnit, canWrite, getSetting, session } from '../data';
+import { esMiembro } from '../logic/miembro';
 import { companyOf } from '../logic/company';
 import { Badge, Page, Sheet, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
 import { Icon, Letterhead } from '../ui/icons';
 import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
-import { repeatTrip } from './ops';
+import { repeatTrip, viajesSinPrecio } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
 import { docAlerts, maintAlerts } from '../logic/ops';
 import { buildReports } from './reports';
@@ -36,7 +37,7 @@ export function TileGrid({ tiles }: { tiles: Tile[] }) {
 
 export function QuickAdd({ onClose }: { onClose: () => void }) {
   return <Sheet title="¿Qué quieres registrar?" onClose={onClose}>
-    <div className="tilegrid quick">{QUICK.filter(t => !t[3] || can(t[3])).map(([p, l, i, , c]) =>
+    <div className="tilegrid quick">{QUICK.filter(t => t[0] === 'viajes/dia' ? can(t[3]) : canWrite(t[3])).map(([p, l, i, , c]) =>
       <button key={p} className={'tile2 ' + c} onClick={() => { onClose(); go(p); }}><span className="ic"><Icon n={i} s={26} /></span><b>{l}</b></button>)}</div>
   </Sheet>;
 }
@@ -66,9 +67,10 @@ export function Dashboard() {
       month = buildReports(all, { from: t.slice(0, 8) + '01', to: t, unitId: uf === 'all' ? '' : uf, clientId: '', obra: '', category: '' }).resumen.rows;
     }
     const todayTrips = byUnit(alive(await db.trips.where('date').equals(t).toArray()), uf);
+    const sinPrecio = esMiembro() || !can('precios') ? 0 : (await viajesSinPrecio()).filter(x => canUnit(x.unitId) && (uf === 'all' || x.unitId === uf)).length;
     const last = byUnit(alive(await db.trips.orderBy('date').reverse().limit(60).toArray()), uf).sort((a, b) => dtKey(b).localeCompare(dtKey(a)))[0];
     return {
-      open, alarms, month, t, todayTrips, last,
+      open, alarms, month, t, todayTrips, last, sinPrecio,
       units: alive(units).filter(u => u.active && canUnit(u.id) && (uf === 'all' || u.id === uf)).sort((a, b) => a.code.localeCompare(b.code)),
       docs: can('documentos') ? byUnit(docAlerts(alive(docs)), uf) : [], maint: can('mantenimiento') ? byUnit(maintAlerts(alive(plans), units), uf) : [],
       active: !can('alquileres') ? [] : byUnit(alive(rentals), uf).filter(r => r.status === 'activo'),
@@ -100,14 +102,20 @@ export function Dashboard() {
       <div className="stats">
         {fin && <button className="stat" onClick={() => go('cobranzas')}><span>Te deben</span><b data-testid="hero-total">{sum(d.open)}</b>
           {vencido.length > 0 ? <i className="chip violet">{sum(vencido)} vencido</i> : <i className="chip lime">al día</i>}</button>}
-        <button className="stat" onClick={() => go('viajes/dia/' + d.t)}><span>Viajes hoy</span><b>{tripsToday}</b>{pr && <i className="chip lime">{money(totalToday)}</i>}</button>
+        {can('viajes') && <button className="stat" onClick={() => go('viajes/dia/' + d.t)}><span>Viajes hoy</span><b>{tripsToday}</b>{pr && <i className="chip lime">{money(totalToday)}</i>}</button>}
         <button className="stat" onClick={() => go('notificaciones')}><span>Alertas</span><b>{nAlerts}</b><i className={'chip ' + (nAlerts ? 'violet' : 'lime')}>{nAlerts ? 'revisar' : 'todo bien'}</i></button>
       </div>
     </section>
     <div className="main-actions">
-      {can('viajes') && <button className="btn primary" onClick={() => go('viajes/nuevo')}><Icon n="dump" s={22} /> Nuevo viaje</button>}
-      {fin && <button className="btn dark" onClick={() => go('cobranzas')}><Icon n="money" s={22} /> Cobrar</button>}
+      {canWrite('viajes') && <button className="btn primary" onClick={() => go('viajes/nuevo')}><Icon n="dump" s={22} /> Nuevo viaje</button>}
+      {!fin && esMiembro() && canWrite('combustible') && <button className="btn dark" onClick={() => go('combustible/nuevo')}><Icon n="fuel" s={22} /> Combustible</button>}
+      {fin && !esMiembro() && <button className="btn dark" onClick={() => go('cobranzas')}><Icon n="money" s={22} /> Cobrar</button>}
     </div>
+    {d.sinPrecio > 0 && <button className="card today-card" onClick={() => go('viajes/sin-precio')} data-testid="sin-precio">
+      <span className="ic"><Icon n="money" s={24} /></span>
+      <div><b>{d.sinPrecio === 1 ? '1 viaje sin precio' : `${d.sinPrecio} viajes sin precio`}</b><small>Los registró otra persona. Ponles el precio para crear su cobranza.</small></div>
+      <span className="chev">›</span>
+    </button>}
     {fin && d.alarms.length > 0 && <div className="card">
       <div className="row"><h3 className="grow ih"><Icon n="bell" s={18} /> Alarmas de cobranza</h3><button className="btn small ghost" onClick={() => go('calendario')}>Calendario</button></div>
       <div className="list">{d.alarms.map(a => { const x = d.open.find(o => o.r.id === a.receivableId)!; return x && <button key={a.key} className="item" onClick={() => go('cobranzas/' + a.receivableId)}>
@@ -118,7 +126,7 @@ export function Dashboard() {
     {d.units.length > 1 && <div className="units-row">{d.units.map(u => { const t = d.todayTrips.filter(x => x.unitId === u.id); return <button key={u.id} className="unit-card" onClick={() => go('unidades/' + u.id)}>
       <div><small>Unidad</small><b>{u.code}</b><small>{u.plate ? 'Placa ' + u.plate + ' · ' : ''}{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
     </button>; })}</div>}
-    {can('viajes') && d.last && <div className="card repeat-card">
+    {canWrite('viajes') && d.last && <div className="card repeat-card">
       <div className="grow"><small className="muted">Último viaje · {fdate(d.last.date)} {d.last.time || ''}</small><b>{cn(d.last.clientId)}</b>
         <small className="muted">{[un(d.last.unitId), d.last.material, d.last.origin && d.last.origin + ' → ' + (d.last.destination || ''), pr ? money(d.last.total) : ''].filter(Boolean).join(' · ')}</small></div>
       <button className="btn primary" data-testid="repeat-last" onClick={() => repeatTrip(d.last!, { client: cn(d.last!.clientId), unit: un(d.last!.unitId) })}><Icon n="repeat" s={18} /> Repetir viaje</button>
@@ -180,11 +188,13 @@ export const MoreMenu = () => <Menu title="Más" items={[
   ['notificaciones', 'Notificaciones', 'Alarmas de cobranza, documentos y mantenimiento', 'bell'],
   ['calendario', 'Calendario', 'Vencimientos por día', 'calendar'],
   ['nube', 'Sincronización en la nube', 'Tus datos en el celular y la PC', 'backup', 'copias'],
+  ['accesos', 'Accesos de otras personas', 'Cada uno entra con su cuenta y ve solo lo que permitas', 'key', 'usuarios'],
   ['copias', 'Copias de seguridad', 'Exportar y restaurar', 'backup', 'copias'],
   ['usuarios', 'Usuarios y permisos', 'Administrador, socios y operadores', 'users', 'usuarios'],
   ['configuracion', 'Configuración', 'Empresa, logo, alarmas', 'gear', 'config'],
   ['papelera', 'Papelera', 'Recuperar eliminados', 'trash', 'config'],
   ['historial', 'Historial de cambios', 'Quién cambió qué y cuándo', 'history', 'config'],
   ['ayuda', 'Manual de uso', 'Cómo instalar y usar', 'help'],
+  ...(esMiembro() ? [['mi-acceso', 'Mi acceso', 'Tu cuenta y qué puedes hacer', 'user'] as [string, string, string, string]] : []),
   ['salir', 'Bloquear / cambiar usuario', 'Pide PIN para volver a entrar', 'lock'],
 ]}><CompanyCard /></Menu>;
