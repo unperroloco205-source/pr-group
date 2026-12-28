@@ -1,9 +1,11 @@
 import { db, type Trip, type Rental, type Quote, type Unit, type MaintPlan, type Doc, type Fuel, type Receivable, type Payment, type DataTable } from '../db';
 import { save, remove, restore, alive, can, getSetting, setSetting, uid } from '../data';
-import { addDays, diffDays, money, round2, today, fdate } from './format';
+import { addDays, diffDays, money, nowTime, num, round2, today, fdate } from './format';
 
 /** Título de un viaje para cobranzas: «VIAJE DE DESMONTE». */
 export const tripTitle = (t: { material?: string; trips?: number }) => (t.trips && t.trips > 1 ? `${t.trips} VIAJES` : 'VIAJE') + (t.material?.trim() ? ' DE ' + t.material.trim().toUpperCase() : '');
+/** «8 horas», «1 día». */
+export const rentalQty = (n: number, mode: string) => `${num(n)} ${mode === 'personalizada' ? 'x tarifa' : n === 1 ? mode.replace('dia', 'día') : ({ hora: 'horas', dia: 'días', semana: 'semanas', mes: 'meses' } as Record<string, string>)[mode] || mode}`;
 export const MATERIALS = ['Desmonte', 'Afirmado', 'Arena', 'Piedra', 'Hormigón', 'Tierra'];
 
 /**
@@ -94,8 +96,7 @@ async function writeOperation(kind: 'viaje' | 'alquiler', rec: Partial<Trip & Re
       for (const p of autos) await remove('payments', p.id, 'Pasó de contado a crédito');
     }
   }
-  if (kind === 'alquiler' && saved.hmEnd) await logHourmeter(saved.unitId, saved.endDate || saved.startDate, saved.hmEnd, 'alquiler');
-  if (kind === 'viaje' && saved.hourEnd) await logHourmeter(saved.unitId, saved.date, saved.hourEnd, 'viaje');
+  await syncReading(table, saved, prev);
   return saved;
 }
 
@@ -114,6 +115,7 @@ export function deleteOperation(kind: 'viaje' | 'alquiler', id: string): Promise
       await remove('receivables', r.id, undefined, { deletedWith: id });
     }
     await remove(table, id);
+    await syncReading(table, null, rec);
     return null;
   });
 }
@@ -124,7 +126,7 @@ export function restoreOperation(kind: 'viaje' | 'alquiler', id: string): Promis
     const table = tableOf(kind);
     const rec: any = await db.table(table).get(id);
     if (!rec) return;
-    if (rec.deletedAt) await restore(table, id);
+    if (rec.deletedAt) { await restore(table, id); await syncReading(table, rec); }
     const r = rec.receivableId ? await db.receivables.get(rec.receivableId) : undefined;
     if (!r?.deletedAt) return;
     // lo eliminado con versiones anteriores no lleva la marca deletedWith: se reconoce porque se borró en el mismo momento que la deuda
@@ -153,16 +155,97 @@ export async function restoreRecord(table: DataTable, id: string): Promise<strin
     const paid = alive(await db.payments.where('receivableId').equals(r.id).toArray()).reduce((a, x) => a + x.amount, 0);
     if (round2(paid + p.amount) > r.amount) return 'Este abono ya no entra en el saldo de la deuda. Revisa los abonos registrados.';
   }
+  if (table === 'fuel' || table === 'maintenance' || table === 'checklists' || table === 'hourlogs') {
+    await db.transaction('rw', READING_TABLES(table), async () => {
+      const rec: any = await db.table(table).get(id);
+      await restore(table, id);
+      if (table === 'hourlogs') await adjustUnit(rec.unitId, undefined, rec.value); else await syncReading(table, rec);
+    });
+    return null;
+  }
   await restore(table, id);
   return null;
 }
 
+// ---------- horómetro ----------
+type ReadingTable = 'trips' | 'rentals' | 'fuel' | 'maintenance' | 'checklists';
+const READING_SOURCE: Record<ReadingTable, string> = { trips: 'viaje', rentals: 'alquiler', fuel: 'combustible', maintenance: 'mantenimiento', checklists: 'checklist' };
+/** Tablas que toca guardar un registro con horómetro. */
+export const READING_TABLES = (t: DataTable) => [db.table(t), db.hourlogs, db.units, db.audit];
+
+/** Lectura que deja un registro. Un mantenimiento programado todavía no se hizo: su horómetro es una meta, no una lectura. */
+function readingOf(table: ReadingTable, r: any): { unitId: string; date: string; time?: string; value: number } | null {
+  const value = Number(table === 'trips' ? r?.hourEnd : table === 'rentals' ? r?.hmEnd : r?.hourmeter) || 0;
+  if (!value || (table === 'maintenance' && r.status === 'programado')) return null;
+  return { unitId: r.unitId, date: table === 'rentals' ? r.endDate || r.startDate : r.date, time: table === 'rentals' ? r.endTime : r.time, value };
+}
+
+/**
+ * Cada registro deja UNA lectura de horómetro, enlazada a él: corregirlo corrige la lectura y el horómetro de la
+ * unidad, y eliminarlo la retira. `rec` null = se eliminó. `prev` es el registro antes del cambio.
+ */
+export async function syncReading(table: ReadingTable, rec: any, prev?: any) {
+  const next = rec && readingOf(table, rec), old = prev && readingOf(table, prev);
+  const id = 'hm-' + (rec || prev).id;
+  let log = await db.hourlogs.get(id);
+  if (!log && old) {
+    // lecturas de versiones anteriores, sin enlace: se reconocen porque son iguales a lo que decía el registro
+    const same = alive(await db.hourlogs.where('unitId').equals(old.unitId).toArray()).filter(h => !h.id.startsWith('hm-') && h.source === READING_SOURCE[table] && h.date === old.date && h.value === old.value);
+    if (next && next.unitId === old.unitId && next.date === old.date && next.value === old.value && same.length) return;
+    log = same[0];
+    for (const h of same.slice(1)) await remove('hourlogs', h.id, 'Lectura repetida del mismo registro');
+  }
+  const was = log && !log.deletedAt ? log : undefined;
+  if (next) {
+    if (was && was.unitId === next.unitId && was.date === next.date && was.value === next.value && (!next.time || was.time === next.time)) return;
+    const u = await db.units.get(next.unitId);
+    const before = log?.before ?? (u && next.value > (u.hourmeter || 0) ? u.hourmeter || 0 : undefined);
+    await save('hourlogs', { ...log, id: log?.id || id, ...next, time: next.time || log?.time || nowTime(), source: READING_SOURCE[table], before } as any, undefined, { revive: true });
+  } else if (was) await remove('hourlogs', was.id);
+  const from = was || old; // lo que decía antes este registro
+  if (from && from.unitId !== next?.unitId) await adjustUnit(from.unitId, from.value, undefined, was?.before);
+  if (next) await adjustUnit(next.unitId, from?.unitId === next.unitId ? from.value : undefined, next.value, was?.before);
+}
+
+/**
+ * Horómetro de la unidad después de cambiar una lectura de `old` a `value`. Solo baja si el valor actual venía de la
+ * lectura corregida; entonces queda la mayor de las lecturas vigentes o, si no hay ninguna, el que tenía antes de ella.
+ */
+export async function adjustUnit(unitId: string, old: number | undefined, value: number | undefined, before?: number) {
+  const u = await db.units.get(unitId); if (!u) return;
+  const cur = u.hourmeter || 0;
+  let hm = Math.max(cur, value || 0);
+  if (old !== undefined && old === cur && (value || 0) < cur) {
+    const live = alive(await db.hourlogs.where('unitId').equals(unitId).toArray()).map(h => h.value);
+    hm = live.length ? Math.max(...live) : before ?? cur;
+  }
+  if (hm !== cur) await save('units', { ...u, hourmeter: hm });
+}
+
+/** Lectura anotada a mano en Horómetro. */
 export async function logHourmeter(unitId: string, date: string, value: number, source?: string, note?: string, time?: string) {
   if (!value) return;
-  const d = new Date();
-  await save('hourlogs', { unitId, date, time: time || `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, value, source, note } as any);
-  const u = await db.units.get(unitId);
-  if (u && value > (u.hourmeter || 0)) await save('units', { ...u, hourmeter: value });
+  await save('hourlogs', { unitId, date, time: time || nowTime(), value, source, note } as any);
+  await adjustUnit(unitId, undefined, value);
+}
+
+/** Guarda una carga, mantenimiento o inspección junto con su lectura de horómetro. */
+export function saveWithReading(table: 'fuel' | 'maintenance', rec: any): Promise<any> {
+  return db.transaction('rw', READING_TABLES(table), async () => {
+    const prev = await db.table(table).get(rec.id);
+    const saved = await save(table, rec);
+    await syncReading(table, saved, prev);
+    return saved;
+  });
+}
+/** Manda a la papelera un registro con horómetro y retira su lectura. */
+export function deleteWithReading(table: 'fuel' | 'maintenance' | 'hourlogs', id: string): Promise<null> {
+  return db.transaction('rw', READING_TABLES(table), async () => {
+    const rec: any = await db.table(table).get(id);
+    await remove(table, id);
+    if (table === 'hourlogs') await adjustUnit(rec.unitId, rec.value, undefined, rec.before); else await syncReading(table, null, rec);
+    return null;
+  });
 }
 
 // ---------- cotizaciones ----------
@@ -228,14 +311,28 @@ export function maintAlerts(plans: MaintPlan[], units: Unit[], now = today()): F
   });
 }
 
-/** Consumo entre cargas: (sobrante anterior + galones anteriores − sobrante actual) / horas. */
+/** Dato numérico de un formulario: vacío no es lo mismo que cero. */
+const known = (v: unknown) => v !== undefined && v !== null && v !== '';
+/** Orden de las cargas de una unidad: por fecha y, en el mismo día, por horómetro. */
+const fuelOrder = (a: Fuel, b: Fuel) => a.date.localeCompare(b.date)
+  || (a.hourmeter && b.hourmeter ? a.hourmeter - b.hourmeter : 0) || (a.time || '').localeCompare(b.time || '') || (a.createdAt || 0) - (b.createdAt || 0);
+
+/**
+ * Consumo entre cargas DE LA MISMA UNIDAD: (sobrante anterior + galones anteriores − sobrante actual) / horas.
+ * Si falta un horómetro o un sobrante no se puede saber: queda sin dato, no se supone cero.
+ */
 export function fuelStats(rows: Fuel[]) {
-  const s = [...rows].filter(r => !r.deletedAt).sort((a, b) => (a.date + (a.hourmeter || 0)).localeCompare(b.date + (b.hourmeter || 0)) || (a.hourmeter || 0) - (b.hourmeter || 0));
-  return s.map((r, i) => {
-    const p = s[i - 1];
-    if (!p || p.hourmeter == null || r.hourmeter == null || r.hourmeter <= p.hourmeter) return { ...r, used: undefined, hours: undefined, gph: undefined };
-    const used = round2((p.leftover || 0) + p.gallons - (r.leftover || 0));
-    const hours = round2(r.hourmeter - p.hourmeter);
-    return { ...r, used, hours, gph: hours > 0 ? round2(used / hours) : undefined };
+  const last = new Map<string, Fuel>();
+  return [...rows].filter(r => !r.deletedAt).sort(fuelOrder).map(r => {
+    const p = last.get(r.unitId); last.set(r.unitId, r);
+    if (!p || !p.hourmeter || !r.hourmeter || r.hourmeter <= p.hourmeter || !known(p.leftover) || !known(r.leftover)) return { ...r, used: undefined, hours: undefined, gph: undefined };
+    const used = round2(Number(p.leftover) + p.gallons - Number(r.leftover)), hours = round2(r.hourmeter - p.hourmeter);
+    return used < 0 ? { ...r, used: undefined, hours: undefined, gph: undefined } : { ...r, used, hours, gph: round2(used / hours) };
   });
+}
+/** Consumo promedio de varias cargas, ponderado por horas. */
+export function fuelAverage(stats: ReturnType<typeof fuelStats>): number | undefined {
+  const s = stats.filter(x => x.hours);
+  const h = s.reduce((a, x) => a + x.hours!, 0);
+  return h ? round2(s.reduce((a, x) => a + x.used!, 0) / h) : undefined;
 }

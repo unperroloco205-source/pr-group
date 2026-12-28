@@ -9,7 +9,7 @@ import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
 import { repeatTrip } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
 import { docAlerts, maintAlerts } from '../logic/ops';
-import { buildReports } from './reports';
+import { buildReports, loadAll } from '../logic/reports';
 
 type Tile = [path: string, label: string, icon: string, perm?: any, color?: string];
 export const TILES: Tile[] = [
@@ -61,8 +61,7 @@ export function Dashboard() {
     const alarms = can('cobranzas') ? dueAlarms(R, ps, extra?.value || []).slice(0, 6) : [];
     let month: any[] = [];
     if (can('reportes')) {
-      const all: any = {};
-      for (const k of ['units', 'clients', 'trips', 'rentals', 'receivables', 'payments', 'fuel', 'maintenance', 'expenses', 'hourlogs']) all[k] = alive(await db.table(k).toArray());
+      const all = await loadAll();
       month = buildReports(all, { from: t.slice(0, 8) + '01', to: t, unitId: uf === 'all' ? '' : uf, clientId: '', obra: '', category: '' }).resumen.rows;
     }
     const todayTrips = byUnit(alive(await db.trips.where('date').equals(t).toArray()), uf);

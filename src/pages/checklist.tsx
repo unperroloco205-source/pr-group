@@ -6,7 +6,7 @@ import { confirmSave, type PreviewRow } from '../ui/registro';
 import { CrudForm, useDraft } from './crud';
 import { SimpleList } from './fleet';
 import { fdt, nowTime, num, today } from '../logic/format';
-import { logHourmeter } from '../logic/ops';
+import { syncReading } from '../logic/ops';
 
 export const CHECK_ITEMS: [string, string][] = [
   ['neumaticos', 'Neumáticos'], ['frenos', 'Frenos'], ['luces', 'Luces'], ['aceite', 'Aceite de motor'], ['refrigerante', 'Refrigerante'],
@@ -44,8 +44,9 @@ export function ChecklistForm({ id }: { id?: string }) {
           ['Puntos correctos', `${CHECK_ITEMS.length - items.length} de ${CHECK_ITEMS.length}`], ...items.map(([k, l]) => [l, (f.items[k].state === 'defectuoso' ? 'Defectuoso' : 'Observación') + (f.items[k].note ? ': ' + f.items[k].note : '')] as PreviewRow)],
         run: () => db.transaction('rw', [db.checklists, db.incidents, db.hourlogs, db.units, db.audit], async () => {
       if (!id && await db.checklists.get(d.opId)) return; // esta inspección ya se había guardado
+      const prev = id ? await db.checklists.get(id) : undefined;
       const c = await save('checklists', id ? f : { ...f, id: d.opId });
-      if (f.hourmeter) await logHourmeter(f.unitId, f.date, Number(f.hourmeter), 'checklist');
+      await syncReading('checklists', c, prev);
       // crea incidencias automáticas para ítems defectuosos (solo la primera vez)
       if (!id) {
         for (const [k, l] of CHECK_ITEMS) {
