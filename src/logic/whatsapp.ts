@@ -1,6 +1,6 @@
-import type { Client, Quote, Receivable } from '../db';
-import { fdate, money } from './format';
-import { MODE_LABEL } from './ops';
+import type { Client, Quote, Receivable, Trip } from '../db';
+import { fdate, fdt, money } from './format';
+import { MODE_LABEL, tripTitle } from './ops';
 import type { Company } from './company';
 
 /** Normaliza número peruano para wa.me: 9 dígitos que empiezan con 9 → 51 + número. */
@@ -37,6 +37,14 @@ export function quoteMessage(q: Quote, c: Company) {
     `\nVigencia: hasta el ${fdate(q.validUntil)}` +
     `\n\nQuedamos atentos a su confirmación. ¡Gracias!` +
     `\n\n${[`*${c.name}*`, c.ruc && 'RUC ' + c.ruc, c.phone && 'Cel. ' + c.phone, c.email].filter(Boolean).join('\n')}`;
+}
+
+/** Constancia de un viaje, con lo que falta pagar si queda saldo. Sin permiso de precios no lleva montos. */
+export function tripMessage(t: Trip, client: string, company: string, balance: number, prices: boolean) {
+  return [`Estimado(a) ${client}:`, '', `${greet(company)} Detalle del servicio:`, '', `*${tripTitle(t)}*`, `Fecha: ${fdt(t.date, t.time)}`,
+    t.origin || t.destination ? `Ruta: ${t.origin || '-'} → ${t.destination || '-'}` : '', t.obra ? `Obra: ${t.obra}` : '',
+    prices ? `Importe: ${money(t.total)}` : '', prices && balance > 0 ? `*Pendiente de pago: ${money(balance)}*${t.dueDate ? ' · vence ' + fdate(t.dueDate) : ''}` : '', '', '¡Gracias por su preferencia!',
+  ].filter((l, i, a) => l || a[i - 1]).join('\n');
 }
 
 export function debtMessage(r: Receivable, c: Client | undefined, balance: number, company: string, overdue: boolean) {
