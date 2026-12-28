@@ -11,6 +11,7 @@ import '@fontsource/oswald/latin-600.css';
 import '@fontsource/oswald/latin-700.css';
 import './styles.css';
 import './registro.css';
+import './viajes.css';
 import { applyTheme } from './ui/theme';
 
 applyTheme();

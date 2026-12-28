@@ -4,6 +4,7 @@ import { db } from '../db';
 import { alive, can, canUnit, getSetting, session } from '../data';
 import { companyOf } from '../logic/company';
 import { Badge, Page, Sheet, byUnit, go, useClientName, useUnitFilter, useUnitName } from '../ui/kit';
+import { PillButton, TripCard } from '../ui/trip';
 import { Icon, Letterhead } from '../ui/icons';
 import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
 import { repeatTrip } from './ops';
@@ -66,9 +67,12 @@ export function Dashboard() {
       month = buildReports(all, { from: t.slice(0, 8) + '01', to: t, unitId: uf === 'all' ? '' : uf, clientId: '', obra: '', category: '' }).resumen.rows;
     }
     const todayTrips = byUnit(alive(await db.trips.where('date').equals(t).toArray()), uf);
-    const last = byUnit(alive(await db.trips.orderBy('date').reverse().limit(60).toArray()), uf).sort((a, b) => dtKey(b).localeCompare(dtKey(a)))[0];
+    const paidBy = new Map(alive(rs).map(x => [x.id, x]));
+    const clients = new Map((await db.clients.toArray()).map(c => [c.id, c]));
+    const recent = byUnit(alive(await db.trips.orderBy('date').reverse().limit(60).toArray()), uf).sort((a, b) => dtKey(b).localeCompare(dtKey(a))).slice(0, 3)
+      .map(r => { const debt = r.receivableId && paidBy.get(r.receivableId); return { r, c: clients.get(r.clientId), st: debt ? info(debt, ps) : null }; });
     return {
-      open, alarms, month, t, todayTrips, last,
+      open, alarms, month, t, todayTrips, recent, company: companyOf(await getSetting('company', {})).name,
       units: alive(units).filter(u => u.active && canUnit(u.id) && (uf === 'all' || u.id === uf)).sort((a, b) => a.code.localeCompare(b.code)),
       docs: can('documentos') ? byUnit(docAlerts(alive(docs)), uf) : [], maint: can('mantenimiento') ? byUnit(maintAlerts(alive(plans), units), uf) : [],
       active: !can('alquileres') ? [] : byUnit(alive(rentals), uf).filter(r => r.status === 'activo'),
@@ -104,10 +108,12 @@ export function Dashboard() {
         <button className="stat" onClick={() => go('notificaciones')}><span>Alertas</span><b>{nAlerts}</b><i className={'chip ' + (nAlerts ? 'violet' : 'lime')}>{nAlerts ? 'revisar' : 'todo bien'}</i></button>
       </div>
     </section>
-    <div className="main-actions">
-      {can('viajes') && <button className="btn primary" onClick={() => go('viajes/nuevo')}><Icon n="dump" s={22} /> Nuevo viaje</button>}
-      {fin && <button className="btn dark" onClick={() => go('cobranzas')}><Icon n="money" s={22} /> Cobrar</button>}
-    </div>
+    {can('viajes') && <PillButton icon="dump" onClick={() => go('viajes/nuevo')}>Nuevo viaje</PillButton>}
+    {can('viajes') && d.recent.length > 0 && <>
+      <div className="trips-head"><h2>Viajes recientes</h2><button className="btn small" onClick={() => go('viajes')}>Ver todos</button></div>
+      <div className="trip-grid">{d.recent.map(({ r, c, st }, i) => { const client = c?.name || '—', unit = un(r.unitId); return <TripCard key={r.id} r={r} st={st} client={client} phone={c?.whatsapp} unit={unit} company={d.company}
+        repeatId={i ? undefined : 'repeat-last'} onRepeat={() => repeatTrip(r, { client, unit })} />; })}</div>
+    </>}
     {fin && d.alarms.length > 0 && <div className="card">
       <div className="row"><h3 className="grow ih"><Icon n="bell" s={18} /> Alarmas de cobranza</h3><button className="btn small ghost" onClick={() => go('calendario')}>Calendario</button></div>
       <div className="list">{d.alarms.map(a => { const x = d.open.find(o => o.r.id === a.receivableId)!; return x && <button key={a.key} className="item" onClick={() => go('cobranzas/' + a.receivableId)}>
@@ -118,11 +124,6 @@ export function Dashboard() {
     {d.units.length > 1 && <div className="units-row">{d.units.map(u => { const t = d.todayTrips.filter(x => x.unitId === u.id); return <button key={u.id} className="unit-card" onClick={() => go('unidades/' + u.id)}>
       <div><small>Unidad</small><b>{u.code}</b><small>{u.plate ? 'Placa ' + u.plate + ' · ' : ''}{t.reduce((s, x) => s + x.trips, 0)} viaje(s) hoy{u.hourmeter ? ' · ' + num(u.hourmeter, 0) + ' h' : ''}</small></div>
     </button>; })}</div>}
-    {can('viajes') && d.last && <div className="card repeat-card">
-      <div className="grow"><small className="muted">Último viaje · {fdate(d.last.date)} {d.last.time || ''}</small><b>{cn(d.last.clientId)}</b>
-        <small className="muted">{[un(d.last.unitId), d.last.material, d.last.origin && d.last.origin + ' → ' + (d.last.destination || ''), pr ? money(d.last.total) : ''].filter(Boolean).join(' · ')}</small></div>
-      <button className="btn primary" data-testid="repeat-last" onClick={() => repeatTrip(d.last!, { client: cn(d.last!.clientId), unit: un(d.last!.unitId) })}><Icon n="repeat" s={18} /> Repetir viaje</button>
-    </div>}
     {can('viajes') && <button className="card today-card" onClick={() => go('viajes/dia/' + d.t)} data-testid="today-card">
       <span className="ic"><Icon n="dump" s={24} /></span>
       <div><b>Cierre del día</b><small>Hoy: {tripsToday} viaje(s){pr ? ' · ' + money(totalToday) : ''}</small></div>
