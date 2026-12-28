@@ -515,8 +515,19 @@ await step(29, 'Repetir viaje con un toque y confirmación de guardado (con y si
   assert(c1 === c0 + 2, `Se esperaban ${c0 + 2} registros, hay ${c1}`);
   await ctx.setOffline(false);
   await page.waitForTimeout(3500);
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'El modo oscuro no es el predeterminado');
+  // tarjeta del viaje → detalle → abono directo
+  await page.locator('[data-testid=trip-card]').first().locator('.tcard-main').click(); await page.waitForTimeout(400);
+  assert((await page.evaluate(() => location.hash)).startsWith('#/viajes/ver/'), 'La tarjeta no abre el detalle del viaje');
+  assert((await text()).includes('S/') && await page.locator('.steps .on').count() >= 1, 'El detalle no muestra importe y avance del cobro');
+  if (await page.getByRole('button', { name: 'Registrar abono' }).count()) {
+    await page.getByRole('button', { name: 'Registrar abono' }).click(); await page.waitForTimeout(400);
+    assert(await page.locator('[role=dialog]').count() === 1, 'El botón de abono no abre el registro'); await page.getByRole('button', { name: 'Cerrar' }).click();
+  }
+  await go('viajes'); await page.waitForTimeout(300);
+  await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
+  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'No cambió a modo claro');
   await shot('v2-viajes-claro');
-  assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'light', 'El modo claro no es el predeterminado');
   await go('inicio'); await page.waitForTimeout(600); await shot('v3-inicio-claro');
   await page.locator('[data-testid=theme]').click(); await page.waitForTimeout(300);
   assert(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'No cambió a modo oscuro');

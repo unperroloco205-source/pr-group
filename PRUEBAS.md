@@ -71,4 +71,5 @@ Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se
 | Modo rápido y detallado, obra, historial por registro | G17 |
 | Mostrar el estado real de la sincronización | G1, G4, G5, G12 |
 
+- `tests/accesos.mjs`: personas con acceso limitado (A1 a A5): entrar con enlace, registrar, poner precio, quitar el acceso y ataques directos a la nube que deben ser rechazados.
 - Falta probar en un iPhone real.

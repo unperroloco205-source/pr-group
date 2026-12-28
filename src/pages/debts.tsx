@@ -295,7 +295,7 @@ function RescheduleSheet({ r, onClose }: { r: Receivable; onClose: () => void })
   </Sheet>;
 }
 
-export function DebtDetail({ id }: { id: string }) {
+export function DebtDetail({ id, pay }: { id: string; /** abre directo el registro del abono */ pay?: boolean }) {
   const d = useLiveQuery(async () => {
     const r = await db.receivables.get(id);
     if (!r) return null;
@@ -306,7 +306,7 @@ export function DebtDetail({ id }: { id: string }) {
     return { r, ps, alive: alive(ps).sort((a, b) => a.date.localeCompare(b.date)), c, audit: audit.sort((a, b) => b.at - a.at), extra, i: info(r, ps) };
   }, [id]);
   const un = useUnitName();
-  const [sheet, setSheet] = useState<'' | 'pay' | 'full' | 'resch' | 'alarms'>('');
+  const [sheet, setSheet] = useState<'' | 'pay' | 'full' | 'resch' | 'alarms'>(pay ? 'pay' : '');
   const company = useLiveQuery(async () => companyOf(await getSetting('company', {})));
   if (d === undefined) return null;
   if (!d) return <Page title="Deuda"><Empty>No encontrada.</Empty></Page>;

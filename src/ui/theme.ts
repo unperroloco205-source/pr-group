@@ -1,6 +1,6 @@
 /** Tema claro / oscuro / automático (según el celular). */
 export type Theme = 'auto' | 'light' | 'dark';
-export const getTheme = (): Theme => (localStorage.getItem('pr_theme') as Theme) || 'light';
+export const getTheme = (): Theme => (localStorage.getItem('pr_theme') as Theme) || 'dark';
 export function applyTheme(t: Theme = getTheme()) {
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';

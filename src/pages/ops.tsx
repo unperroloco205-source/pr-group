@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Client, type Trip, type Rental, type Receivable } from '../db';
-import { alive, can, canUnit, canWrite, save, session, uid } from '../data';
+import { alive, can, canUnit, canWrite, getSetting, save, session, uid } from '../data';
 import { esMiembro } from '../logic/miembro';
 import { Badge, Empty, F, Page, Search, Sheet, WaButton, byUnit, go, useClientName, useClients, useUnitFilter, useUnitName } from '../ui/kit';
-import { Icon } from '../ui/icons';
+import { COMPANY_FULL, Icon } from '../ui/icons';
+import { TripCard, TripView } from '../ui/trip';
+import { companyOf } from '../logic/company';
 import { SyncStatus, confirmSave } from '../ui/registro';
 import { clientError, clientWarnings, findDuplicates, repeatedIds } from '../logic/clients';
 import { CrudForm, known, useObras, useRecent, previewRows, type Fd } from './crud';
@@ -97,9 +99,14 @@ export async function repeatTrip(t: Trip, names: { client: string; unit: string 
   return r ? r.value[0] : null;
 }
 
+export const TripDetail = ({ id }: { id: string }) => <TripView id={id} onRepeat={(t, client, unit) => repeatTrip(t, { client, unit })} />;
+
 export function Trips() {
   const rows = useOpsRows<Trip>('trips');
   const cn = useClientName(); const un = useUnitName();
+  const cs = useLiveQuery(() => db.clients.toArray());
+  const clients = useMemo(() => new Map((cs || []).map(c => [c.id, c])), [cs]);
+  const company = useLiveQuery(async () => companyOf(await getSetting('company', {})).name) || COMPANY_FULL;
   const [q, setQ] = useState('');
   const list = rows.filter(({ r }) => (cn(r.clientId) + r.origin + r.destination + r.material + r.obra).toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => dtKey(b.r).localeCompare(dtKey(a.r)));
@@ -107,21 +114,18 @@ export function Trips() {
   const days = useMemo(() => { const m = new Map<string, typeof list>(); list.forEach(x => { const k = x.r.date; m.set(k, [...(m.get(k) || []), x]); }); return [...m]; }, [list]);
   return <Page title="Viajes" actions={<>
     <button className="btn" onClick={() => go('viajes/dia/' + today())}>Cierre del día</button>
-    <button className="btn primary" onClick={() => go('viajes/nuevo')}>+ Viaje</button></>}>
+    {canWrite('viajes') && <button className="btn primary" onClick={() => go('viajes/nuevo')}>+ Viaje</button>}</>}>
     <Search value={q} onChange={setQ} />
     {can('precios') && list.length > 0 && <p className="muted">{list.length} registros · {list.reduce((a, x) => a + x.r.trips, 0)} viajes · {money(tot)}</p>}
     {!list.length && <Empty>No hay viajes registrados para esta unidad.</Empty>}
-    <div className="list">{days.map(([day, items]) => <div key={day} className="list">
+    <div className="list trips-page">{days.map(([day, items]) => <div key={day} className="list">
       <button className="dayhead" onClick={() => go('viajes/dia/' + day)} data-testid="dayhead">
         <b>{dayLabel(day)}</b>
         <span>{items.reduce((a, x) => a + x.r.trips, 0)} viaje(s){can('precios') ? ' · ' + money(items.reduce((a, x) => a + x.r.total, 0)) : ''}</span>
         <em>Ver día ›</em>
       </button>
-      {items.map(({ r, st }) => <div key={r.id} className="item trip">
-        <button className="tap" onClick={() => go('viajes/' + r.id)}><span className="vt">{tripTitle(r)}</span><b>{cn(r.clientId)}</b><small>{r.time || fdate(r.date)} · {un(r.unitId)}{r.origin ? ` · ${r.origin} → ${r.destination || ''}` : ''}</small></button>
-        <div className="right">{can('precios') && <b>{money(r.total)}</b>}{st && can('cobranzas') && <Badge k={st.status}>{STATUS_LABEL[st.status]}</Badge>}<SyncStatus t="trips" r={r} compact /></div>
-        <button className="rep" aria-label="Repetir viaje" title="Repetir viaje" data-testid="repeat-btn" onClick={() => repeatTrip(r, { client: cn(r.clientId), unit: un(r.unitId) })}><Icon n="repeat" s={20} /></button>
-      </div>)}
+      <div className="trip-grid">{items.map(({ r, st }) => { const c = clients.get(r.clientId), client = c?.name || '—', unit = un(r.unitId);
+        return <TripCard key={r.id} r={r} st={st} client={client} phone={c?.whatsapp} unit={unit} company={company} onRepeat={() => repeatTrip(r, { client, unit })} />; })}</div>
     </div>)}</div>
   </Page>;
 }
@@ -191,7 +195,7 @@ export function TripDay({ date }: { date?: string }) {
     {rows.length > 0 && <div className="actions">
       <WaButton text={summary(rows)} label="Enviar resumen" />
       {canWrite('cobranzas') && open.length > 0 && <button className="btn primary" onClick={() => setResch(true)} aria-label="Reprogramar deudas del día">Reprogramar deudas</button>}
-      <button className="btn" onClick={() => go('viajes/nuevo')}>+ Viaje</button>
+      {canWrite('viajes') && <button className="btn" onClick={() => go('viajes/nuevo')}>+ Viaje</button>}
     </div>}
     {byClient.length > 0 && <div className="card" style={{ marginTop: 12 }}>
       <h3>Por cliente</h3>

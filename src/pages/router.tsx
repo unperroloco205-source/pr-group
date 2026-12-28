@@ -4,7 +4,7 @@ import { esMiembro } from '../logic/miembro';
 import type { Perm } from '../db';
 import { Empty, Page } from '../ui/kit';
 import { Dashboard, MoreMenu, OpsMenu } from './home';
-import { ClientForm, Clients, RentalForm, Rentals, TripDay, QuickTripForm, Trips, TripsNoPrice } from './ops';
+import { ClientForm, Clients, RentalForm, Rentals, TripDay, TripDetail, QuickTripForm, Trips, TripsNoPrice } from './ops';
 import { AccesoForm, Accesos, MiAcceso } from './accesos';
 import { DebtDetail, DebtForm, Debts, ClientAccount } from './debts';
 import { QuoteForm, QuoteView, Quotes } from './quotes';
@@ -42,7 +42,7 @@ export function Router({ route }: { route: string[] }) {
     case 'mas': return <MoreMenu />;
     case 'flota': return <Fleet />;
     case 'clientes': return crud(a, b, Clients, ClientForm);
-    case 'viajes': if (a === 'sin-precio' && can('precios')) return <TripsNoPrice />; if (a === 'dia') return <TripDay key={b} date={b} />; return crud(a, b, Trips, QuickTripForm);
+    case 'viajes': if (a === 'sin-precio' && can('precios')) return <TripsNoPrice />; if (a === 'dia') return <TripDay key={b} date={b} />; if (a === 'ver') return <TripDetail key={b} id={b} />; return crud(a, b, Trips, QuickTripForm);
     case 'alquileres': return crud(a, b, Rentals, RentalForm);
     case 'cotizaciones':
       if (!a) return <Quotes />;
@@ -55,7 +55,7 @@ export function Router({ route }: { route: string[] }) {
       if (a === 'cliente') return <ClientAccount key={b} clientId={b} />;
       if (NEW.includes(a)) return <DebtForm />;
       if (a === 'editar') return <DebtForm id={b} />;
-      return <DebtDetail key={a} id={a} />;
+      return <DebtDetail key={a} id={a} pay={b === 'abonar'} />;
     case 'unidades':
       if (!a) return <Fleet />;
       if (NEW.includes(a)) return can('flota') ? <UnitForm /> : null;

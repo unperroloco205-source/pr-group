@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type User } from './db';
-import { alive, can, save, session, ROLE_DEFAULTS, getSetting } from './data';
+import { canWrite, alive, can, save, session, ROLE_DEFAULTS, getSetting } from './data';
 import { hashPin, salt } from './logic/auth';
 import { Overlays, useRoute, go, useUnitFilter, useUnits, toast } from './ui/kit';
 import { activeAlerts, fireNotifications } from './logic/notify';
@@ -15,7 +15,7 @@ import { LockPicture } from './ui/cover';
 import { SyncPanel } from './pages/sync';
 import { OfflineIndicator } from './ui/registro';
 import { hasConfig } from './logic/sync';
-import { esMiembro } from './logic/miembro';
+import { REGISTRA, esMiembro } from './logic/miembro';
 import { AccesoQuitado, Entrar } from './pages/accesos';
 
 function useSession() {
@@ -200,12 +200,13 @@ export default function App() {
   if (esMiembro() && !users.length) return <><Entrar /><Overlays /></>; // se cerró la app antes de crear su PIN
   if (!users.length) return <><Setup /><Overlays /></>;
   if (!user) return <><Lock users={users} /><Overlays /></>;
+  const soloMira = esMiembro() && !Object.keys(REGISTRA).some(p => canWrite(p as any));
   const sec = SECTION[route[0]] || route[0];
   return <div className="app">
     <Header />
     <main key={route[0]}><Boundary resetKey={route.join('/')}><Router route={route} /></Boundary></main>
     <nav className="bottom">
-      {NAV.filter(n => !n.perm || can(n.perm as any)).map(n => n.k === '+'
+      {NAV.filter(n => n.k === '+' ? !soloMira : !n.perm || can(n.perm as any)).map(n => n.k === '+'
         ? <button key="+" className="fab" aria-label="Registrar" data-testid="fab" onClick={() => setQuick(true)}><span><Icon n="plus" s={30} /></span></button>
         : <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}><Icon n={n.i} s={24} /><span>{n.l}</span></button>)}
     </nav>
