@@ -182,7 +182,7 @@ async function joinPlan(f: any, u: string) {
   const dropped = new Set(drop.map(d => d[1]));
   const localOnly: LocalOnly = { total: 0, byTable: {} };
   for (const t of DATA_TABLES) {
-    if (t === 'attachments' || t === 'conflicts') continue; // van con su registro
+    if (t === 'attachments' || t === 'conflicts' || t === 'lecturas') continue; // van con su registro
     const n = (await db.table(t).toArray()).filter((r: any) => !r.deletedAt && !cloudIds.has(r.id) && !dropped.has(r.id)).length;
     if (n) { localOnly.byTable[t] = n; localOnly.total += n; }
   }

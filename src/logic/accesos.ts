@@ -150,7 +150,7 @@ export async function sincronizarMiembro(F: any, fs: any, cuenta: string, bajarA
   }
   let up = 0, down = 0;
   // ---------- enviar ----------
-  for (const t of ['clients', 'attachments', 'trips', 'fuel', 'hourlogs', 'checklists', 'incidents', 'maintenance'] as DataTable[]) for (const r of await db.table(t).where('sync').equals('pendiente').toArray() as any[]) {
+  for (const t of ['clients', 'attachments', 'trips', 'fuel', 'hourlogs', 'checklists', 'incidents', 'maintenance', 'lecturas'] as DataTable[]) for (const r of await db.table(t).where('sync').equals('pendiente').toArray() as any[]) {
     try {
       const data: any = { t, j: JSON.stringify(strip(r)), u: r.updatedAt || 0, srv: F.serverTimestamp() };
       if (t === 'attachments') {
