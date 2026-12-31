@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Client, type Trip, type Rental, type Receivable } from '../db';
 import { alive, can, canUnit, canWrite, getSetting, save, session, uid } from '../data';
@@ -308,6 +308,7 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
   const freq = useFrequent();
   const obras = useObras(), past = useRecent('trips');
   const [lastClient, setLastClient] = useState<string>(prefill?.clientId || '');
+  const copied = useRef<Trip | undefined>(undefined);
   const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', material: 'Desmonte', ...(esMiembro() && session.user ? { operator: session.user.name } : {}), ...base });
   return <CrudForm table="trips" id={id} title="Viaje" schema={tripForm()} look={tripSchema} sug={{ obra: obras, unitPrice: f => known(past.filter(t => t.clientId === f.clientId), 'unitPrice', 3).map(v => [v, money(Number(v))]) }}
     defaults={fresh(prefill || {})}
@@ -317,10 +318,13 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
       if (!id && f.clientId && f.clientId !== lastClient) {
         setTimeout(() => setLastClient(f.clientId));
         const last = freq.byClient(f.clientId);
+        // lo que se copió del cliente anterior no es de este: se quita, salvo que la persona lo haya cambiado
+        const old = copied.current; copied.current = last;
+        if (old) { f = { ...f }; for (const k of ['material', 'origin', 'destination', 'unitPrice', 'payMode', 'obra'] as const) if (old[k] && f[k] === old[k]) c[k] = f[k] = k === 'material' ? 'Desmonte' : k === 'payMode' ? 'credito' : k === 'unitPrice' ? 0 : ''; }
         if (last) for (const k of ROUTE_KEYS) if (k !== 'clientId' && (f[k] === undefined || f[k] === '' || f[k] === 0 || k === 'unitPrice' && !Number(f.unitPrice) || k === 'material' && f.material === 'Desmonte' && last.material)) c[k] = (last as any)[k];
         const obra = clients.find(x => x.id === f.clientId)?.obra;
         if (obra && !f.obra && !c.obra) c.obra = obra;
-        if (last) c.total = round2((Number(f.trips) || 0) * (Number(c.unitPrice ?? f.unitPrice) || 0));
+        if (last || old) c.total = round2((Number(f.trips) || 0) * (Number(c.unitPrice ?? f.unitPrice) || 0));
       }
       return c;
     }}

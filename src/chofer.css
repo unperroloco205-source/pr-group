@@ -11,7 +11,7 @@
 .ch-hint { border-color: var(--line); min-height: 60px; } .ch-hint svg { flex: none; color: var(--gold-t); }
 .ch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ch-grid button { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 92px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); text-align: left; }
-.ch-grid svg { color: var(--gold-t); } .ch-grid b { font-size: 16px; }
+.ch-grid svg { color: var(--gold-t); } .ch-grid b { font-size: 15px; }
 .ch-grid button:only-child { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-start; min-height: 64px; }
 :is(.ch-again, .ch-hint, .ch-grid button):active { opacity: .75; } :is(.ch-again, .ch-hint, .ch-grid button, .day-line button):focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .ch-day { margin: 0; } .ch-day h2 { margin: 0; } .ch-day .rec-state { flex: none; align-self: center; }
