@@ -8,8 +8,8 @@ import { SyncStatus } from '../ui/registro';
 import { Icon } from '../ui/icons';
 import { CrudForm, known, useObras, useRecent, type Fd } from './crud';
 import { dtKey, fdate, fdt, money, num, nowTime, round2, today } from '../logic/format';
-import { docAlerts, fuelStats, logHourmeter, planStatus } from '../logic/ops';
-import { unitProfit } from './reports';
+import { adjustUnit, deleteWithReading, docAlerts, fuelAverage, fuelStats, logHourmeter, planStatus, READING_TABLES, saveWithReading } from '../logic/ops';
+import { unitProfit } from '../logic/reports';
 
 const TILE_ICON: Record<string, string> = { viajes: 'dump', alquileres: 'key', combustible: 'fuel', mantenimiento: 'wrench', horometro: 'gauge', documentos: 'doc', checklist: 'check', incidencias: 'alert', gastos: 'receipt' };
 
@@ -112,7 +112,7 @@ export function FuelList() {
     top={rows => rows.length > 0 && <div className="kpis three">
       <div><span>Galones</span><b>{num(rows.reduce((a: number, r: any) => a + r.gallons, 0))}</b></div>
       {can('precios') && <div><span>Gasto</span><b>{money(rows.reduce((a: number, r: any) => a + r.total, 0))}</b></div>}
-      <div><span>Prom. gal/h</span><b>{(() => { const s = stats.filter(x => x.gph); const u = s.reduce((a, x) => a + (x.used || 0), 0), h = s.reduce((a, x) => a + (x.hours || 0), 0); return h ? num(u / h) : '—'; })()}</b></div>
+      <div><span>Prom. gal/h</span><b>{(() => { const a = fuelAverage(stats); return a === undefined ? '—' : num(a); })()}</b></div>
     </div>}
     render={(r: any) => { const s = stats.find(x => x.id === r.id); return { t: `${num(r.gallons)} gal · ${un(r.unitId)}`, s: `${fdt(r.date, r.time)}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.leftover != null && r.leftover !== '' ? ' · sobrante ' + num(r.leftover) + ' gal' : ''}${s?.gph ? ' · ' + num(s.gph) + ' gal/h' : ''}${r.station ? ' · ' + r.station : ''}`, r: can('precios') && <b>{money(r.total)}</b> }; }} />;
 }
@@ -147,7 +147,7 @@ export function FuelForm({ id }: { id?: string }) {
     summary={when(un)} done={() => 'Carga de combustible guardada'}
     warn={f => [...hmWarn(units, f, id), ...(can('precios') && !(Number(f.total) > 0) ? ['El precio está en cero: no sumará como gasto.'] : []),
       ...(!id && past.some(x => x.unitId === f.unitId && x.date === f.date && x.gallons === f.gallons) ? ['Ya registraste una carga igual ese día.'] : [])]}
-    onSave={async (f, opId) => { await save('fuel', { ...f, id: f.id || opId }); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible', undefined, f.time); }} />;
+    onSave={(f, opId) => saveWithReading('fuel', { ...f, id: f.id || opId })} onDelete={id => deleteWithReading('fuel', id)} />;
 }
 
 // ================= MANTENIMIENTO =================
@@ -192,12 +192,11 @@ export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
     done={() => 'Mantenimiento guardado'} draft={!prefill} summary={when(un)}
     warn={f => [...hmWarn(units, f, id), ...(!id && past.some(x => x.unitId === f.unitId && x.date === f.date && x.description === f.description) ? ['Ya registraste ese trabajo el mismo día.'] : [])]}
     onSave={async (f, opId) => {
-      const m = await save('maintenance', { ...f, id: f.id || opId });
-      if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento', undefined, f.time);
+      const m = await saveWithReading('maintenance', { ...f, id: f.id || opId });
       if (esMiembro()) return; // el plan y la incidencia los actualiza la empresa al recibirlo
       if (f.planId && f.status === 'realizado') { const p = await db.plans.get(f.planId); if (p) await save('plans', { ...p, lastHourmeter: f.hourmeter, lastDate: f.date }); }
       if (f.incidentId) { const i = await db.incidents.get(f.incidentId); if (i) await save('incidents', { ...i, maintenanceId: m.id, status: f.status === 'realizado' ? 'cerrada' : 'en_mantenimiento' }); }
-    }} />;
+    }} onDelete={id => deleteWithReading('maintenance', id)} />;
 }
 
 const planSchema: Fd[] = [
@@ -221,11 +220,17 @@ export function HourForm({ id }: { id?: string }) {
   return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" done={() => 'Lectura guardada'}
     warn={async f => { const u = f.id ? undefined : await db.units.get(f.unitId); return u && f.value < u.hourmeter ? [`La lectura (${num(f.value)}) es menor que la actual (${num(u.hourmeter)}).`] : []; }} defaults={{ date: today(), time: nowTime() }}
     schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true, adv: true }]}
+    onDelete={id => deleteWithReading('hourlogs', id)}
     onSave={async f => {
-      const u = await db.units.get(f.unitId);
-      if (f.id && esMiembro()) { await save('hourlogs', f); return; }
-      if (f.id) { await save('hourlogs', f); const max = Math.max(...alive(await db.hourlogs.where('unitId').equals(f.unitId).toArray()).map(h => h.value)); if (u) await save('units', { ...u, hourmeter: max }); }
-      else await logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note, f.time);
+      if (!f.id) return logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note, f.time);
+      if (esMiembro()) { await save('hourlogs', f); return; }
+      await db.transaction('rw', READING_TABLES('hourlogs'), async () => {
+        const prev = (await db.hourlogs.get(f.id))!;
+        await save('hourlogs', f);
+        const moved = prev.unitId !== f.unitId;
+        if (moved) await adjustUnit(prev.unitId, prev.value, undefined, prev.before);
+        await adjustUnit(f.unitId, moved ? undefined : prev.value, Number(f.value), prev.before);
+      });
     }} />;
 }
 

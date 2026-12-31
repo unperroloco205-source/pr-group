@@ -110,7 +110,7 @@ export interface MaintPlan extends Base {
   lastHourmeter?: number; lastDate?: string; warnHours?: number; active: boolean;
 }
 
-export interface HourLog extends Base { unitId: string; date: string; time?: string; value: number; source?: string; note?: string }
+export interface HourLog extends Base { unitId: string; date: string; time?: string; value: number; source?: string; note?: string; /** horómetro de la unidad antes de esta lectura, si la hizo subir */ before?: number }
 
 export interface Expense extends Base {
   unitId: string; /** 'general' = gasto general de empresa */ date: string; time?: string; category: string;

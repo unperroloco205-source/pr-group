@@ -14,10 +14,13 @@ async function rasterMark(): Promise<string> {
   return c.toDataURL('image/png');
 }
 export const pdfReady = () => !!mod;
+/** Logo en PNG para el Excel. */
+export const markImage = () => mark || undefined;
 const jsPDF = function (this: any, o: any) { if (!mod) throw new Error('PDF no cargado'); return new mod.jsPDF(o); } as unknown as new (o: any) => JsPDF;
 const autoTable = (d: any, o: any) => mod!.autoTable(d, o);
 import type { Quote, Unit } from '../db';
 import { fdate, money, round2, today } from './format';
+import type { PeriodReport } from './period';
 import { calcQuote, MODE_LABEL } from './ops';
 
 import { solesInWords } from './words';
@@ -66,6 +69,17 @@ function header(doc: JsPDF, c: Company, title: string, sub: string): number {
   doc.text(lines, M, 47.5);
   doc.setTextColor(...INK); doc.setLineWidth(.2);
   return 47.5 + Math.max(0, lines.length - 1) * 3.6 + 6;
+}
+
+/** Pie de cada hoja: razón social, RUC y número de hoja. */
+function footer(doc: JsPDF, c: Company, label: string) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i); doc.setDrawColor(...LINE); doc.setLineWidth(.2); doc.line(M, H - 13, W - M, H - 13);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
+    doc.text([c.name, c.ruc && 'RUC ' + c.ruc].filter(Boolean).join(' - '), M, H - 8);
+    doc.text(`${label}${pages > 1 ? ` - Hoja ${i} de ${pages}` : ''}`, W - M, H - 8, { align: 'right' });
+  }
 }
 
 export function quotePdf(quote: Quote, company: Company, unit?: Unit): Blob {
@@ -146,35 +160,202 @@ export function quotePdf(quote: Quote, company: Company, unit?: Unit): Blob {
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...MUTED); doc.setFontSize(8.5); doc.text(c.name, W / 2, y + 5 + lines.length * 4.2, { align: 'center' });
   }
 
-  const pages = doc.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) {
-    doc.setPage(i); doc.setDrawColor(...LINE); doc.line(M, H - 13, W - M, H - 13);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
-    doc.text([c.name, c.ruc && 'RUC ' + c.ruc].filter(Boolean).join(' - '), M, H - 8);
-    doc.text(`${q.number}${pages > 1 ? ` - Hoja ${i} de ${pages}` : ''}`, W - M, H - 8, { align: 'right' });
-  }
+  footer(doc, c, q.number);
   return doc.output('blob');
 }
 
-export interface ReportTable { title: string; subtitle?: string; columns: string[]; rows: (string | number)[][]; totals?: (string | number)[]; numeric?: number[] }
+export interface ReportTable { title: string; subtitle?: string; columns: string[]; rows: (string | number)[][]; totals?: (string | number)[]; /** columnas de dinero */ numeric?: number[]; /** columnas de cantidades (viajes, horas, galones) */ counts?: number[]; /** filas que son un subtotal */ strong?: number[] }
 
 export function reportPdf(tables: ReportTable[], company: Company): Blob {
   const c = clean(company);
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: tables.some(t => t.columns.length > 6) ? 'landscape' : 'portrait' });
   let y = header(doc, c, 'REPORTE', fdate(today())) + 2;
-  for (const t of tables) {
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(plain(t.title), 14, y);
-    if (t.subtitle) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(plain(t.subtitle), 14, y + 5); y += 5; }
-    const fmt = (v: any, i: number) => (t.numeric?.includes(i) && typeof v === 'number' ? v.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : plain(String(v ?? '')));
-    autoTable(doc, {
-      startY: y + 3, head: [t.columns.map(plain)], body: t.rows.map(r => r.map(fmt)),
-      foot: t.totals ? [t.totals.map(fmt)] : undefined,
-      headStyles: { fillColor: INK }, footStyles: { fillColor: [255, 240, 194], textColor: 20, fontStyle: 'bold' },
-      styles: { fontSize: 8, cellPadding: 2 }, margin: { left: 14, right: 14 },
-      didParseCell: (h: any) => { if (h.section !== 'body' && t.numeric?.includes(h.column.index)) h.cell.styles.halign = 'right'; },
-      columnStyles: Object.fromEntries((t.numeric || []).map(i => [i, { halign: 'right' }])),
-    });
-    y = (doc as any).lastAutoTable.finalY + 12;
+  for (const t of tables) y = drawTable(doc, t, y);
+  footer(doc, c, tables.length === 1 ? plain(tables[0].title) : 'Reporte');
+  return doc.output('blob');
+}
+
+/** Título con marca dorada y tabla. Devuelve dónde sigue lo siguiente. */
+function drawTable(doc: JsPDF, t: ReportTable, y: number): number {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  if (y > H - 50) { doc.addPage(); y = 20; } // que el título no quede solo al final de la hoja
+  doc.setFillColor(...GOLD); doc.rect(M, y - 3.8, 1.4, 4.8, 'F');
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...INK); doc.text(plain(t.title), M + 4, y);
+  if (t.subtitle) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
+    const lines: string[] = doc.splitTextToSize(plain(t.subtitle), W - 2 * M - 4); doc.text(lines, M + 4, y + 4.5); y += lines.length * 4;
   }
+  const right = [...(t.numeric || []), ...(t.counts || [])];
+  const fmt = (v: any, i: number) => typeof v !== 'number' ? plain(String(v ?? ''))
+    : v.toLocaleString('es-PE', t.numeric?.includes(i) ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 2 });
+  autoTable(doc, {
+    startY: y + 3, head: [t.columns.map(plain)], body: t.rows.map(r => r.map(fmt)), foot: t.totals ? [t.totals.map(fmt)] : undefined, showFoot: 'lastPage', theme: 'plain',
+    headStyles: { fillColor: INK, textColor: 255, fontStyle: 'bold', valign: 'middle' }, footStyles: { fillColor: [255, 240, 194], textColor: INK, fontStyle: 'bold' },
+    styles: { fontSize: t.columns.length > 7 ? 7.6 : 8.2, cellPadding: 1.9, textColor: INK, lineColor: LINE }, bodyStyles: { lineWidth: { bottom: .2 } as any },
+    margin: { left: M, right: M, top: 18, bottom: 18 }, rowPageBreak: 'avoid',
+    didParseCell: (h: any) => {
+      const i = h.column.index;
+      if (right.includes(i)) { h.cell.styles.halign = 'right'; if (h.section !== 'head' && typeof (h.section === 'body' ? t.rows[h.row.index] : t.totals!)[i] === 'number') h.cell.styles.overflow = 'visible'; }
+      if (h.section !== 'body') return;
+      if (t.strong?.includes(h.row.index)) { h.cell.styles.fontStyle = 'bold'; h.cell.styles.fillColor = [244, 243, 239]; }
+      if (h.cell.raw === 'Vencida') { h.cell.styles.textColor = [198, 40, 40]; h.cell.styles.fontStyle = 'bold'; }
+    },
+  });
+  return (doc as any).lastAutoTable.finalY + 11;
+}
+
+type RGB = [number, number, number];
+const PAPER: RGB = [240, 239, 234], WHITE: RGB = [255, 255, 255], GREEN: RGB = [24, 121, 78], RED: RGB = [198, 40, 40];
+/** Colores fijos de cada tipo de gasto. */
+const SPENT: Record<'fuel' | 'maint' | 'other', RGB> = { fuel: [217, 154, 0], maint: [59, 111, 214], other: [180, 70, 46] };
+
+/** Hoja de un vistazo: tarjetas con lo esencial y gráficos. */
+function facePage(doc: JsPDF, r: PeriodReport, c: Company, by?: string) {
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), w = W - 2 * M, GAP = 4, f = r.face, m = r.money, day = r.kind === 'dia';
+  /** Texto en una línea: achica la letra y, si aún no entra, lo corta con puntos. */
+  const put = (t: string, x: number, y: number, size: number, color: RGB, o: { bold?: boolean; max?: number; align?: 'left' | 'right' | 'center'; min?: number } = {}) => {
+    doc.setFont('helvetica', o.bold ? 'bold' : 'normal'); doc.setTextColor(...color); doc.setFontSize(size);
+    let s = plain(t), k = size; const max = o.max || w;
+    while (k > (o.min || size * .7) && doc.getTextWidth(s) > max) doc.setFontSize(k -= .25);
+    if (doc.getTextWidth(s) > max) { while (s.length > 1 && doc.getTextWidth(s + '...') > max) s = s.slice(0, -1); s = s.trimEnd() + '...'; }
+    doc.text(s, x, y, { align: o.align || 'left' });
+  };
+  const box = (x: number, y: number, bw: number, h: number) => { doc.setFillColor(...WHITE); doc.setDrawColor(...LINE); doc.setLineWidth(.25); doc.roundedRect(x, y, bw, h, 2.5, 2.5, 'FD'); };
+  /** Diferencia con el periodo anterior: triángulo y texto, para que no dependa solo del color. */
+  const delta = (now: number, before: number, text: string, x: number, y: number) => {
+    if (!before || now === before || (r.unfinished && !day)) return; // una semana a medias no se compara con una entera
+    const up = now > before, color = up ? GREEN : RED;
+    put(text, x, y, 10, color, { align: 'right' });
+    const tx = x - doc.getTextWidth(plain(text)) - 4; doc.setFillColor(...color);
+    if (up) doc.triangle(tx - 1.5, y, tx + 1.5, y, tx, y - 2.7, 'F'); else doc.triangle(tx - 1.5, y - 2.7, tx + 1.5, y - 2.7, tx, y, 'F');
+  };
+
+  doc.setFillColor(...PAPER); doc.rect(0, 0, W, H, 'F');
+  doc.setFillColor(...INK); doc.rect(0, 0, W, 58, 'F'); doc.setFillColor(...GOLD); doc.rect(0, 58, W, 1.4, 'F');
+  const logo = c.logo || mark;
+  if (logo) try { const p = doc.getImageProperties(logo), k = Math.min(30 / p.width, 23 / p.height); doc.addImage(logo, M, 9, p.width * k, p.height * k); } catch { /* sin logo */ }
+  put(r.title.toUpperCase(), W / 2, 19, 27, GOLD, { bold: true, align: 'center', max: 116 });
+  put(r.label, W / 2, 28, 14, WHITE, { bold: true, align: 'center', max: 116 });
+  put([c.name, c.ruc && 'RUC ' + c.ruc].filter(Boolean).join('  -  '), W / 2, 35, 8.5, [205, 205, 200], { align: 'center' });
+
+  let y = 42;
+  const two = (w - GAP) / 2, three = (w - 2 * GAP) / 3, x2 = M + two + GAP, vs = day ? 'que el día anterior' : 'que la semana anterior';
+  const big = (x: number, label: string, value: string, sub: string) => {
+    box(x, y, two, 34); doc.setFillColor(...GOLD); doc.roundedRect(x + 6, y + 6.2, 1.6, 6, .5, .5, 'F');
+    put(label, x + 10.5, y + 11, 13, INK, { max: two - 16 }); put(value, x + 6, y + 23.5, 27, INK, { bold: true, max: two - 12 });
+    put(sub, x + 6, y + 30, 8.5, MUTED, { max: two - 12 });
+  };
+  const signed = (n: number, s: string) => `${s} ${n > 0 ? 'más' : 'menos'} ${vs}`;
+  const dt = f.trips - f.prevTrips, di = round2(m.income - f.prevIncome);
+  big(M, day ? 'Viajes del día' : 'Viajes de la semana', String(f.trips), '');
+  if (dt) delta(f.trips, f.prevTrips, signed(dt, String(Math.abs(dt))), M + two - 6, y + 30);
+  big(x2, day ? 'Total del día' : 'Total de la semana', money(m.income), '');
+  if (di) delta(m.income, f.prevIncome, signed(di, money(Math.abs(di))), x2 + two - 6, y + 30);
+  y += 34 + GAP;
+  const small = (i: number, label: string, value: string, sub: string, color: RGB = INK) => {
+    const x = M + i * (three + GAP); box(x, y, three, 25);
+    put(label, x + 5, y + 7, 9.5, MUTED, { max: three - 10 }); put(value, x + 5, y + 15.8, 17, value === 'Sin dato' ? MUTED : color, { bold: true, max: three - 10 }); put(sub, x + 5, y + 21.3, 8.5, MUTED, { max: three - 10, min: 7 });
+  };
+  const q = (n: number) => n.toLocaleString('es-PE', { maximumFractionDigits: 2 });
+  const hours = f.hours === null ? '' : `${q(f.hours)} h trabajadas`;
+  if (day) small(0, 'Hora de inicio', f.start || 'Sin dato', f.end ? `Último registro: ${f.end}` : 'Según el primer registro del día');
+  else small(0, 'Horas trabajadas', f.hours === null ? 'Sin dato' : q(f.hours) + ' h', 'Según el horómetro');
+  small(1, 'Horómetro inicial', f.hmFrom === undefined ? 'Sin dato' : q(f.hmFrom), f.hmTo === undefined ? hours || 'Anota la lectura al empezar y al terminar' : `Final: ${q(f.hmTo)}${day && hours ? '  -  ' + hours : ''}`);
+  small(2, 'Combustible', q(f.gallons) + ' gal', [f.gallons ? money(f.spent.fuel) : 'Sin cargas', f.gph !== undefined ? `Consumo: ${q(f.gph)} gal/h` : ''].filter(Boolean).join('  -  '));
+  y += 25 + GAP;
+  small(0, 'Gastos', money(m.costs), 'Combustible, mantenimiento y otros'); small(1, 'Utilidad', money(m.profit), 'Total menos gastos', m.profit < 0 ? RED : GREEN);
+  small(2, 'Cobrado', money(m.collected), `Falta cobrar en total: ${money(m.owed)}`);
+  y += 25 + GAP;
+
+  // en qué se gastó: anillo con su leyenda e importes
+  const h = 56; box(M, y, two, h); box(x2, y, two, h);
+  put('En qué se gastó', M + 6, y + 9, 11.5, INK, { bold: true });
+  const parts = ([['fuel', 'Combustible'], ['maint', 'Mantenimiento'], ['other', 'Otros gastos']] as const).map(([k, l]) => ({ l, v: f.spent[k], color: SPENT[k] }));
+  if (m.costs > 0) {
+    const cx = M + 26, cy = y + 32, R = 17.5;
+    let a = -Math.PI / 2;
+    for (const p of parts.filter(p => p.v > 0)) {
+      const to = a + 2 * Math.PI * p.v / m.costs, n = Math.max(2, Math.ceil((to - a) / .05)), pts = [[cx, cy], ...Array.from({ length: n + 1 }, (_, i) => { const t = a + (to - a) * i / n; return [cx + R * Math.cos(t), cy + R * Math.sin(t)]; })];
+      doc.setFillColor(...p.color); doc.setDrawColor(...WHITE); doc.setLineWidth(p.v < m.costs ? .6 : 0);
+      doc.lines(pts.slice(1).map((q, i) => [q[0] - pts[i][0], q[1] - pts[i][1]]), cx, cy, [1, 1], p.v < m.costs ? 'FD' : 'F', true);
+      a = to;
+    }
+    doc.setFillColor(...WHITE); doc.circle(cx, cy, 9.5, 'F');
+    parts.forEach((p, i) => {
+      const ly = y + 20 + i * 11.5, lx = M + 48;
+      doc.setFillColor(...p.color); doc.roundedRect(lx, ly - 3, 3.4, 3.4, .7, .7, 'F');
+      put(p.l, lx + 5.5, ly, 9, MUTED, { max: two - 60 }); put(`${money(p.v)}${p.v ? ` (${Math.round(p.v / m.costs * 100)}%)` : ''}`, lx + 5.5, ly + 4.8, 9.5, INK, { bold: true, max: two - 58 });
+    });
+  } else put('No hubo gastos registrados.', M + 6, y + 20, 9.5, MUTED);
+
+  put('Total por cliente', x2 + 6, y + 9, 11.5, INK, { bold: true });
+  const top = f.clients.slice(0, f.clients.length > 4 ? 3 : 4), rest = f.clients.slice(top.length);
+  if (rest.length) top.push({ name: `Otros ${rest.length} clientes`, trips: rest.reduce((s, x) => s + x.trips, 0), amount: round2(rest.reduce((s, x) => s + x.amount, 0)) });
+  const peak = Math.max(1, ...top.map(x => x.amount));
+  top.forEach((x, i) => {
+    const ly = y + 17 + i * 10; const v = money(x.amount);
+    put(v, x2 + two - 6, ly, 9, INK, { bold: true, align: 'right' }); const vw = doc.getTextWidth(v);
+    put(x.name + (x.trips ? ` (${x.trips} ${x.trips === 1 ? 'viaje' : 'viajes'})` : ''), x2 + 6, ly, 9, MUTED, { max: two - 16 - vw, min: 7.5 });
+    doc.setFillColor(...PAPER); doc.roundedRect(x2 + 6, ly + 1.7, two - 12, 3.2, 1, 1, 'F');
+    if (x.amount > 0) { doc.setFillColor(...GOLD); doc.roundedRect(x2 + 6, ly + 1.7, Math.max(2, (two - 12) * x.amount / peak), 3.2, 1, 1, 'F'); }
+  });
+  if (!top.length) put('No hubo viajes ni alquileres.', x2 + 6, y + 20, 9.5, MUTED);
+  y += h + GAP;
+
+  const notes = r.review.slice(0, 2), bottom = H - 22 - (notes.length ? notes.length * 5 + 3 : 0), bh = bottom - y;
+  box(M, y, w, bh);
+  if (day) {
+    put('Viajes y alquileres del día', M + 6, y + 8, 11.5, INK, { bold: true });
+    const room = Math.floor((bh - 13) / 5.6), list = f.moves.length > room ? f.moves.slice(0, room - 1) : f.moves;
+    list.forEach((x, i) => {
+      const ly = y + 15 + i * 5.6;
+      if (i) { doc.setDrawColor(...LINE); doc.setLineWidth(.2); doc.line(M + 6, ly - 3.9, W - M - 6, ly - 3.9); }
+      put(x.time || '-', M + 6, ly, 9, MUTED); put(x.client, M + 19, ly, 9, INK, { bold: true, max: 56, min: 7.5 }); put(x.detail, M + 78, ly, 9, MUTED, { max: 66, min: 7.5 });
+      put(money(x.amount), W - M - 6, ly, 9, INK, { bold: true, align: 'right' });
+    });
+    if (list.length < f.moves.length) put(`Y ${f.moves.length - list.length} más. El detalle completo está en el Excel.`, M + 6, y + 15 + list.length * 5.6, 9, MUTED);
+    if (!f.moves.length) put('No hay viajes ni alquileres registrados este día.', M + 6, y + 17, 9.5, MUTED);
+  } else {
+    put('Ingresos y gastos por día', M + 6, y + 8, 11.5, INK, { bold: true });
+    let lx = W - M - 58; for (const [l, color] of [['Ingresos', GOLD], ['Gastos', INK]] as [string, RGB][]) { doc.setFillColor(...color); doc.roundedRect(lx, y + 5, 3.4, 3.4, .7, .7, 'F'); put(l, lx + 5, y + 8, 9, MUTED); lx += 28; }
+    const max = Math.max(1, ...f.days.flatMap(x => [x.income, x.costs])), base = y + bh - 9, tall = bh - 27, step = (w - 12) / 7, bw = 7;
+    doc.setDrawColor(...LINE); doc.setLineWidth(.25); doc.line(M + 6, base, W - M - 6, base);
+    f.days.forEach((x, i) => {
+      const cx = M + 6 + step * (i + .5);
+      ([[x.income, GOLD, -bw - .4], [x.costs, INK, .4]] as [number, RGB, number][]).forEach(([v, color, dx]) => {
+        if (!(v > 0)) return;
+        const bhh = Math.max(.8, tall * v / max); doc.setFillColor(...color); doc.roundedRect(cx + dx, base - bhh, bw, bhh, .8, .8, 'F'); if (bhh > 2) doc.rect(cx + dx, base - 1.5, bw, 1.5, 'F');
+        put(Math.round(v).toLocaleString('es-PE'), cx + dx + bw / 2, base - bhh - 1.3, 7.2, INK, { align: 'center' });
+      });
+      put(x.label, cx, base + 5, 8.5, MUTED, { align: 'center' });
+    });
+  }
+  let ny = bottom + 6;
+  for (const n of notes) { put('Por revisar: ' + n, M, ny, 8.5, INK, { max: w, min: 6.8 }); ny += 5; }
+  put(by ? `Preparado por: ${by}` : '', M, H - 15.5, 10, INK, { bold: true });
+  if (r.unfinished) put(`Con lo registrado hasta el ${fdate(today())}`, W - M, H - 15.5, 8.5, MUTED, { align: 'right' });
+}
+
+/** PDF del reporte. El diario es una sola hoja con lo esencial; el semanal suma detrás todo el detalle. */
+export function periodPdf(r: PeriodReport, company: Company, by?: string): Blob {
+  const c = clean(company);
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), w = W - 2 * M;
+  facePage(doc, r, c, by);
+  if (r.kind === 'semana') {
+    doc.addPage(); let y = 20;
+    for (const t of r.tables) y = drawTable(doc, t, y);
+    const need = (h: number) => { if (y + h > H - 18) { doc.addPage(); y = 20; } };
+    if (r.review.length) {
+      need(20);
+      doc.setFillColor(...GOLD); doc.rect(M, y - 3.8, 1.4, 4.8, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...INK); doc.text('Por revisar', M + 4, y); y += 6;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
+      for (const n of r.review) { const l: string[] = doc.splitTextToSize('- ' + plain(n), w); need(l.length * 4.6); doc.setFontSize(9.5); doc.text(l, M, y); y += l.length * 4.6 + 1; }
+      y += 4;
+    }
+    if (r.empty.length) { need(6); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED); doc.text(doc.splitTextToSize('Sin registros en este periodo: ' + r.empty.join(', ') + '.', w), M, y); }
+  }
+  footer(doc, c, `${r.title} ${r.kind === 'dia' ? fdate(r.from) : r.label.toLowerCase()}`);
   return doc.output('blob');
 }

@@ -252,6 +252,22 @@ await step(15, 'Generar reportes (PDF, Excel, CSV)', async () => {
   assert(t.includes('3,988.60') && t.includes('2,090.00'), 'Rentabilidad por unidad incorrecta: ' + t);
 });
 
+await step('15b', 'Reporte diario y semanal: cifras, PDF y Excel', async () => {
+  for (const [kind, label] of [['dia', 'Reporte diario'], ['semana', 'Reporte semanal']]) {
+    await go('reportes'); await page.waitForTimeout(400);
+    await page.locator(kind === 'dia' ? '[data-testid=open-day]' : '[data-testid=open-week]').click();
+    await page.locator('[data-testid=get-pdf]:enabled').waitFor({ timeout: 20000 });
+    const t = await text(), m = await page.locator('[data-testid=period-money]').innerText();
+    assert(t.toLowerCase().includes(label.toLowerCase()), 'Título: ' + t.slice(0, 200));
+    assert(m.includes('3,988.60') && m.includes('2,090.00') && m.includes('1,898.60'), `${label}: cifras distintas a Reportes: ` + m);
+    for (const [btn, head] of [['get-pdf', '%PDF'], ['get-xlsx', 'PK']]) {
+      const [dl] = await Promise.all([page.waitForEvent('download'), page.locator(`[data-testid=${btn}]`).click()]);
+      const p = path.join(OUT, dl.suggestedFilename()); await dl.saveAs(p);
+      assert(fs.readFileSync(p).subarray(0, head.length).toString() === head && fs.statSync(p).size > 5000, 'Archivo inválido ' + dl.suggestedFilename());
+    }
+  }
+});
+
 await step(16, 'Agregar segunda unidad (HOWO 02)', async () => {
   await go('unidades/nueva'); await fill('code', 'HOWO 02'); await fill('plate', 'ABC-123'); await fill('hourmeter', 50); await save();
   await page.waitForTimeout(300);

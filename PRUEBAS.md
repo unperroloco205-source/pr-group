@@ -20,6 +20,7 @@ Pruebas automáticas en Google Chrome real (pantalla de celular 390×844), contr
 | 13 | Convertir cotización aceptada en operación | ✅ OK |
 | 14 | Adjuntar documentos | ✅ OK |
 | 15 | Generar reportes (PDF, Excel, CSV) | ✅ OK |
+| 15b | Reporte diario y semanal: mismas cifras que Reportes, PDF y Excel | ✅ OK |
 | 16 | Agregar segunda unidad (HOWO 02) | ✅ OK |
 | 17 | Verificar separación de unidades | ✅ OK |
 | 18 | Comprobar permisos (operador limitado a HOWO 02) | ✅ OK |

@@ -17,3 +17,5 @@
 10. **Registros antiguos sin hora**: los viajes y movimientos creados antes de la versión 1.1 se muestran solo con la fecha. Desde la 1.1 todos piden fecha y hora (la hora se llena sola con la hora actual).
 11. **Juntar los viajes de un día en una sola deuda**: el cierre del día suma y reprograma todas las deudas del día juntas, pero cada viaje sigue siendo su propia deuda (los abonos se registran en cada una). Unirlas en una sola factura o deuda por cliente es una mejora posible.
 12. **Aviso automático al final del día**: no hay un recordatorio a una hora fija para hacer el cierre; se entra desde Inicio («Cierre del día») o desde Viajes.
+13. **Reportes diario y semanal**: se generan al abrirlos (Más → Reportes), no se envían solos. La hora de inicio es la del primer registro del día y el horómetro inicial es la lectura anotada al empezar; si no se anotó, se usa la última anterior. Si falta el sobrante del tanque, el consumo sale «Sin dato» en vez de inventarse.
+14. **Alquileres en curso**: suman como ingreso recién al finalizarlos, igual que su deuda.

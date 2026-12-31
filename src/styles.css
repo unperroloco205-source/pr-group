@@ -769,3 +769,12 @@ h2 { text-transform: none; }
 .tbl td:first-child { white-space: normal; min-width: 92px; }
 .tbl th.n { text-align: right; }
 @media (max-width: 374px) { .tile { font-size: 12.5px; gap: 7px; padding: 9px 8px; } }
+
+/* ---------- reportes diario y semanal ---------- */
+.period-links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.period-links .card { display: flex; flex-direction: column; gap: 8px; text-align: left; margin: 0; color: var(--ink); }
+.period-links .card > svg { background: var(--gold); color: var(--gold-ink); border-radius: 12px; padding: 8px; width: 44px; height: 44px; }
+.period-links span { display: flex; flex-direction: column; } .period-links b { font-size: 16px; } .period-links small { color: var(--muted); }
+.period-mini { margin-top: 10px; }
+.tbl tr.strong td { font-weight: 700; background: var(--soft); }
+@media (min-width: 640px) { .period-mini { grid-template-columns: repeat(3, minmax(0, 1fr)); } .period-links .card { flex-direction: row; align-items: center; } }

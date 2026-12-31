@@ -197,6 +197,7 @@ export function TripDay({ date }: { date?: string }) {
       {canWrite('cobranzas') && open.length > 0 && <button className="btn primary" onClick={() => setResch(true)} aria-label="Reprogramar deudas del día">Reprogramar deudas</button>}
       {canWrite('viajes') && <button className="btn" onClick={() => go('viajes/nuevo')}>+ Viaje</button>}
     </div>}
+    {can('reportes') && <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={() => go('reportes/dia/' + day)}><Icon n="chart" s={18} /> Reporte del día en PDF y Excel</button>}
     {byClient.length > 0 && <div className="card" style={{ marginTop: 12 }}>
       <h3>Por cliente</h3>
       <div className="list">{byClient.map(([cid, items]) => { const c = items[0]; const bal = sum(items, x => x.st?.balance || 0); return <div key={cid} className="item" data-testid="day-client">

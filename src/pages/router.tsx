@@ -11,6 +11,7 @@ import { QuoteForm, QuoteView, Quotes } from './quotes';
 import { DocForm, DocList, ExpenseForm, ExpenseList, Fleet, FuelForm, FuelList, HourForm, HourList, MaintForm, MaintList, PlanForm, UnitDetail, UnitForm } from './fleet';
 import { ChecklistForm, ChecklistList, IncidentForm, IncidentList } from './checklist';
 import { Reports } from './reports';
+import { PeriodPage } from './period';
 import { Assistant } from './assistant';
 import { Backups, Calendar, Help, History, Logout, Notifications, Settings, Trash, UserForm, Users } from './system';
 
@@ -69,7 +70,7 @@ export function Router({ route }: { route: string[] }) {
     case 'documentos': return crud(a, b, DocList, DocForm);
     case 'checklist': return crud(a, b, ChecklistList, ChecklistForm);
     case 'incidencias': return crud(a, b, IncidentList, IncidentForm);
-    case 'reportes': return <Reports />;
+    case 'reportes': if (a === 'dia' || a === 'semana') return <PeriodPage key={a + b} kind={a} date={b} />; return <Reports />;
     case 'calendario': return <Calendar />;
     case 'notificaciones': return <Notifications />;
     case 'usuarios': return crud(a, b, Users, UserForm);

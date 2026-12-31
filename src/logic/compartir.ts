@@ -7,6 +7,7 @@ import { db, strip, type DataTable, type Perm } from '../db';
 import { baseOf, deviceId, diff, stamp, uid } from '../data';
 import { addDays, round2, today } from './format';
 import { completar } from './miembro';
+import { hourmeterAfter, readingOf, READING_SOURCE, type ReadingTable } from './ops';
 
 export interface Acceso {
   id: string; nombre: string; perms: Perm[]; units: string[]; activo: boolean;
@@ -105,7 +106,7 @@ async function ponerComo(a: Acceso, t: DataTable, rec: any, label?: string) {
   const prev: any = await db.table(t).get(rec.id), now = Date.now();
   const full = {
     ...prev, ...rec, createdAt: prev?.createdAt || Math.min(rec.createdAt || now, now), createdBy: prev?.createdBy || a.id,
-    updatedAt: stamp(prev), updatedBy: a.id, sync: 'pendiente', ...baseOf(t, prev), deviceId: deviceId(), version: (prev?.version || 0) + 1, deletedAt: prev?.deletedAt ?? null,
+    updatedAt: stamp(prev), updatedBy: a.id, sync: 'pendiente', ...baseOf(t, prev), deviceId: deviceId(), version: (prev?.version || 0) + 1, deletedAt: rec.deletedAt !== undefined ? rec.deletedAt : prev?.deletedAt ?? null,
   };
   await db.table(t).put(full);
   await db.audit.add({ id: uid(), at: now, userId: a.id, userName: a.nombre, table: t, recordId: rec.id, action: prev ? 'editar' : 'crear', changes: prev ? diff(prev, full) : undefined, label });
@@ -151,12 +152,22 @@ function guardar(a: Acceso, t: string, row: any, blob?: Blob): Promise<Resultado
       case 'attachments': if (!blob) return 'rechazado'; rec.mime = mimeSeguro(row.mime); rec.blob = new Blob([blob], { type: rec.mime }); rec.size = blob.size; rec.name ??= 'archivo'; break;
     }
     await ponerComo(a, t as DataTable, rec);
-    const h = t === 'trips' ? rec.hourEnd : t === 'hourlogs' ? rec.value : rec.hourmeter;
-    if (h && rec.unitId) {
-      if (t !== 'hourlogs') await ponerComo(a, 'hourlogs', { id: row.id + '-h', unitId: rec.unitId, date: rec.date, time: rec.time, value: h, source: { trips: 'viaje', fuel: 'combustible', maintenance: 'mantenimiento', checklists: 'checklist' }[t] });
-      const u = await db.units.get(rec.unitId);
-      if (u && h > (u.hourmeter || 0)) await ponerComo(a, 'units', { id: u.id, hourmeter: h });
-    }
+    // una sola lectura por registro, igual que en syncReading (ops.ts): corregir el registro corrige la lectura y la unidad
+    const propia = t === 'hourlogs', T = t as ReadingTable, mide = propia || T in READING_SOURCE;
+    const next = !mide ? null : propia ? { unitId: rec.unitId, date: rec.date, time: rec.time, value: rec.value } : readingOf(T, rec);
+    const log = propia ? prev : mide ? await db.hourlogs.get('hm-' + row.id) : undefined, was = log && !log.deletedAt ? log : undefined;
+    if (next && !propia) {
+      const u = await db.units.get(next.unitId);
+      await ponerComo(a, 'hourlogs', { id: 'hm-' + row.id, ...next, source: READING_SOURCE[T], before: log?.before ?? (u && next.value > (u.hourmeter || 0) ? u.hourmeter || 0 : undefined), deletedAt: null });
+    } else if (was && !next) await ponerComo(a, 'hourlogs', { id: was.id, deletedAt: Date.now() });
+    const mover = async (unitId: string, old?: number, value?: number) => {
+      const u = await db.units.get(unitId); if (!u) return;
+      const hm = await hourmeterAfter(unitId, u.hourmeter || 0, old, value, was?.before);
+      if (hm !== (u.hourmeter || 0)) await ponerComo(a, 'units', { id: u.id, hourmeter: hm });
+    };
+    if (was && was.unitId !== next?.unitId) await mover(was.unitId, was.value);
+    if (next) await mover(next.unitId, was?.unitId === next.unitId ? was.value : undefined, next.value);
+    const h = next?.value;
     if (t === 'maintenance' && !prev) {
       const plan = rec.planId && rec.status === 'realizado' ? await db.plans.get(rec.planId) : undefined;
       if (plan && plan.unitId === rec.unitId && h) await ponerComo(a, 'plans', { id: plan.id, lastHourmeter: h, lastDate: rec.date });
