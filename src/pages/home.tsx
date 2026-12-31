@@ -11,6 +11,7 @@ import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
 import { repeatTrip, viajesSinPrecio } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
 import { docAlerts, maintAlerts } from '../logic/ops';
+import { EquipoHoy } from './chofer';
 import { buildReports, loadAll } from '../logic/reports';
 
 type Tile = [path: string, label: string, icon: string, perm?: any, color?: string];
@@ -110,7 +111,7 @@ export function Dashboard() {
       </div>
     </section>
     {canWrite('viajes') && <PillButton icon="dump" onClick={() => go('viajes/nuevo')}>Nuevo viaje</PillButton>}
-    {esMiembro() && canWrite('combustible') && <PillButton icon="fuel" onClick={() => go('combustible/nuevo')}>Combustible</PillButton>}
+    {!esMiembro() && can('viajes') && <EquipoHoy />}
     {d.sinPrecio > 0 && <button className="card today-card" onClick={() => go('viajes/sin-precio')} data-testid="sin-precio">
       <span className="ic"><Icon n="money" s={24} /></span>
       <div><b>{d.sinPrecio === 1 ? '1 viaje sin precio' : `${d.sinPrecio} viajes sin precio`}</b><small>Los registró otra persona. Ponles el precio para crear su cobranza.</small></div>
@@ -188,6 +189,7 @@ export const MoreMenu = () => <Menu title="Más" items={[
   ['notificaciones', 'Notificaciones', 'Alarmas de cobranza, documentos y mantenimiento', 'bell'],
   ['calendario', 'Calendario', 'Vencimientos por día', 'calendar'],
   ['nube', 'Sincronización en la nube', 'Tus datos en el celular y la PC', 'backup', 'copias'],
+  ...(esMiembro() ? [] : [['seguimiento', 'Seguimiento del chofer', 'Lo que registra cada día, a distancia', 'truck', 'usuarios'] as [string, string, string, string, any]]),
   ['accesos', 'Accesos de otras personas', 'Cada uno entra con su cuenta y ve solo lo que permitas', 'key', 'usuarios'],
   ['copias', 'Copias de seguridad', 'Exportar y restaurar', 'backup', 'copias'],
   ['usuarios', 'Usuarios y permisos', 'Administrador, socios y operadores', 'users', 'usuarios'],

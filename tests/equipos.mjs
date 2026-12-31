@@ -15,8 +15,8 @@ export const assert = (c, m) => { if (!c) throw new Error(m); };
 export const same = (a, b, m) => assert(JSON.stringify(a) === JSON.stringify(b), `${m}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
-export async function device(name, { from, setup = !from } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+export async function device(name, { from, setup = !from, viewport = { width: 390, height: 844 }, userAgent } = {}) {
+  const ctx = await browser.newContext({ viewport, userAgent, acceptDownloads: true });
   // nunca salir de esta computadora: ni a la base real ni a ningún otro servidor
   await ctx.route(u => /^https?:$/.test(new URL(u).protocol) && !['localhost', '127.0.0.1'].includes(new URL(u).hostname), r => r.abort());
   await ctx.addInitScript(c => { if (!localStorage.getItem('pr_fb_config')) { localStorage.setItem('pr_fb_config', c); localStorage.setItem('pr_fb_emu', '127.0.0.1'); } }, CFG);

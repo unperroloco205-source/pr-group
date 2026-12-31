@@ -30,7 +30,7 @@ async function pin(d) {
 }
 /** Sincroniza sin entrar a Copias (la persona invitada no tiene esa pantalla). */
 const sync = async d => { await d.page.locator('[data-testid=net]').click(); await d.page.locator('[data-testid=pending-sync]').click(); await d.page.waitForSelector('.toast >> text=Todo sincronizado', { timeout: 20000 }); await d.page.locator('.sheet button[aria-label=Cerrar], .sheet .btn.ghost').first().click(); await d.page.waitForTimeout(200); };
-const foto = (d, n) => d.page.screenshot({ path: path.join(OUT, n + '.png') });
+const foto = async (d, n) => { await d.page.waitForTimeout(500); await d.page.screenshot({ path: path.join(OUT, n + '.png') }); };
 
 await step('A1', 'Fabrizio entra con su enlace, registra un viaje, y el dueño le pone el precio', async () => {
   const { D, email, c } = await dueno(); const inv = await invitar(D, 'Fabrizio', 'simple'); await foto(D, 'dueno-enlace');
@@ -119,6 +119,39 @@ await step('A5', 'Combustible con foto y checklist: llegan completos al dueño',
   await sync(F); await D.sync();
   const [g] = await D.all('fuel'), [a] = await D.all('attachments'); same([g.total, g.createdBy, g.attachmentIds, a.id, a.blobSize], [370, inv.acceso, [a.id], a.id, 900_009], 'Combustible');
   same([(await D.all('checklists')).length, (await D.all('incidents')).map(i => i.title), (await D.all('units'))[0].hourmeter], [1, ['Frenos defectuoso'], 500], 'Checklist');
+});
+
+/** Samsung Galaxy A01 (SM-A015): 720 × 1520 a densidad 2, menos las barras del sistema. */
+export const A01 = { viewport: { width: 360, height: 680 }, userAgent: 'Mozilla/5.0 (Linux; Android 12; SM-A015M) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' };
+const sinDesborde = async (d, donde) => assert(await d.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Se sale de la pantalla en ' + donde);
+await step('A6', 'Paco en un Samsung A01: registra con pocos toques, sin señal, y el dueño lo sigue y lo ve en sus reportes', async () => {
+  const { D, c } = await dueno(); const inv = await invitar(D, 'Paco', 'chofer');
+  const P = await device('paco', { setup: false, ...A01 }), p = P.page; await abrir(P, inv.hash, '948 111 222'); await pin(P);
+  await p.waitForSelector('.chofer'); await sinDesborde(P, 'inicio'); assert(await p.locator('[data-testid=install]').count(), 'No ofrece instalar'); await foto(P, 'paco-inicio');
+  assert(!await p.locator('video').count(), 'Carga el video en un celular modesto');
+  await P.go('seguimiento'); assert(/sin acceso/i.test(await P.text()), 'El chofer abre el seguimiento');
+  // horómetro para empezar el día: así el reporte sabe a qué hora arrancó
+  await P.go('inicio'); await p.locator('[data-testid=start-day]').click(); await P.fill('value', 1000); await P.save(); await P.go('inicio'); same(await p.locator('[data-testid=start-day]').count(), 0, 'Sigue pidiendo el horómetro');
+  await P.ctx.setOffline(true);
+  // cliente conocido: dos toques y confirmar
+  await p.locator('.pill-btn').click(); await p.locator('[data-testid=client-chip]', { hasText: 'CLIENTE QA' }).click(); await sinDesborde(P, 'viaje'); await foto(P, 'paco-viaje'); await P.save();
+  // cliente nuevo: solo el nombre, sin otra pantalla de por medio, y queda elegido
+  await P.go('viajes/nuevo'); await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('Constructora El Sol'); same(await p.locator('[data-testid=quick-client] [data-v=empresa]').getAttribute('aria-checked'), 'true', 'Tipo propuesto'); await foto(P, 'paco-cliente');
+  await p.locator('[data-testid=qc-save]').click(); await p.waitForSelector('[data-testid=quick-client]', { state: 'detached' }); await foto(P, 'paco-cliente-elegido'); await P.save();
+  await P.go('combustible/nuevo'); await P.fill('gallons', 12); await P.fill('hourmeter', 1008); await P.save();
+  await P.go('inicio'); await p.locator('[data-testid=repeat-last]').click(); await p.locator('[data-testid=confirm-save]:enabled').click(); await p.waitForSelector('.confirm', { state: 'detached' });
+  await p.waitForFunction(() => document.querySelector('[data-testid=my-day]')?.innerText.includes('Hoy: 3 viajes')); assert(/^[45] por enviar/.test(await p.locator('[data-testid=day-sent]').innerText()), 'No dice qué falta enviar'); await foto(P, 'paco-dia');
+  await P.ctx.setOffline(false); await sync(P); same(await p.locator('[data-testid=day-sent]').innerText(), 'Todo enviado', 'Estado del día');
+  same([...new Set((await P.all('trips')).filter(t => t.createdBy === inv.acceso).map(t => t.operator))], ['Paco'], 'Chofer del viaje');
+  // el dueño
+  await D.go('inicio'); await D.sync(); await D.go('inicio'); const card = D.page.locator('[data-testid=team-today]'); await card.waitFor(); assert(/Paco hoy: 3 viajes/.test(await card.innerText()) && /3 sin precio/.test(await card.innerText()), 'Tarjeta: ' + await card.innerText()); await foto(D, 'dueno-inicio');
+  await card.click(); await D.page.waitForSelector('[data-testid=team-line] li'); await foto(D, 'dueno-seguimiento'); assert(/1,?008/.test(await D.page.locator('[data-testid=team-kpis]').innerText()), 'Horómetro');
+  await D.page.locator('[data-testid=price-last]').first().click(); await D.page.locator('[data-testid=confirm-save]:enabled').click(); await D.page.waitForSelector('.confirm', { state: 'detached' });
+  const con = (await D.all('trips')).filter(t => t.createdBy === inv.acceso && t.total > 0); same(con.map(t => [t.total, t.clientId]), [[777, c.id]], 'Precio con un toque'); same((await D.all('receivables')).length, 2, 'Deudas');
+  const hoy = con[0].date;
+  await D.go('reportes/dia/' + hoy); await D.page.waitForSelector('[data-testid=t-Viajes]'); const t = await D.text(); assert(t.includes('Constructora El Sol') && t.includes('1,554.00') && t.includes('2 viajes están sin precio') && /Horómetro inicial\s+1,?000/.test(t) && /Horómetro final\s+1,?008/.test(t) && /Horas trabajadas\s+8/.test(t) && t.includes('12 gal'), 'El reporte del día no trae lo de Paco: ' + t.replace(/\s+/g, ' ').slice(0, 1500)); await foto(D, 'dueno-reporte');
+  await D.go('reportes/semana/' + hoy); await D.page.waitForSelector('[data-testid=t-Viajes]'); assert((await D.text()).includes('Constructora El Sol'), 'El reporte semanal no trae lo de Paco');
+  same([D.errors, P.errors], [[], []], 'Errores');
 });
 
 await finish();

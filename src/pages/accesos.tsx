@@ -10,6 +10,7 @@ import { waLink } from '../logic/whatsapp';
 import { cloudError, syncEnabled, syncNow } from '../logic/sync';
 import { cambiarAcceso, crearAcceso, dejarSinDatos, empezar, empresaId, enlace, entrar, mostrarCuenta, olvideClave, salir } from '../logic/accesos';
 import { completar, CONCEDE, esMiembro, PLANTILLA } from '../logic/miembro';
+import { esAndroid, instalada } from '../logic/instalar';
 import type { Acceso } from '../logic/compartir';
 
 const useAccesos = () => useLiveQuery(async () => (await getSetting<Acceso[]>('accesos', [])).filter(a => !a.quitado).sort((a, b) => a.nombre.localeCompare(b.nombre))) || [];
@@ -80,7 +81,7 @@ export function AccesoForm({ id }: { id?: string }) {
       </div>
     </div>}
     <form className="card form" onSubmit={e => { e.preventDefault(); submit(); }}>
-      <F label="Nombre *"><input value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} required maxLength={60} placeholder="Fabrizio" id="acc-name" /></F>
+      <F label="Nombre *"><input value={f.nombre} onChange={e => setF({ ...f, nombre: e.target.value })} required maxLength={60} placeholder="Paco" id="acc-name" /></F>
       <h3>¿Para qué lo va a usar?</h3>
       <div className="acc-plans" role="radiogroup" aria-label="Tipo de acceso">{Object.entries(PLANTILLA).map(([k, p]) => { const on = [...completar(p.perms)].sort().join() === [...perms].sort().join(); return <button key={k} type="button" role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setF({ ...f, perms: completar(p.perms) })} data-testid={'plan-' + k}><b>{p.label}</b><small>{p.hint}</small></button>; })}</div>
       {(['registrar', 'mirar'] as const).map(g => <div key={g}><h3>{g === 'registrar' ? 'Puede registrar' : 'Puede mirar, sin cambiar nada'}</h3>
@@ -146,6 +147,7 @@ export function Entrar({ inv, onBack }: { inv?: { empresa: string; acceso: strin
     </form>
     <button type="button" className="link small" onClick={() => run(async () => { await olvideClave(user); toast('Te enviamos un correo para cambiar tu contraseña'); })}>Olvidé mi contraseña</button>
     {esIphone() && <p className="small">En iPhone: después de entrar toca Compartir → “Agregar a inicio”. La primera vez que abras el ícono te pedirá esta misma cuenta: anota tu contraseña.</p>}
+    {esAndroid() && !instalada() && <p className="small">Después de entrar podrás poner la app en tu pantalla principal.</p>}
     {onBack && <button type="button" className="btn block" onClick={onBack}>Volver</button>}
   </Shell>;
 }

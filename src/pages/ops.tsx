@@ -89,7 +89,7 @@ export const dayLabel = (d: string) => d === today() ? 'Hoy' : d === addDays(tod
 
 /** «Repetir viaje»: registra otro viaje igual (mismo cliente, unidad, ruta, material y precio) con la fecha y hora de ahora. */
 export async function repeatTrip(t: Trip, names: { client: string; unit: string }) {
-  const rec: any = sinPrecio({ ...pick(t), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes });
+  const rec: any = sinPrecio({ ...pick(t), ...(esMiembro() && session.user ? { operator: session.user.name } : {}), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes });
   const opId = uid();
   const r = await confirmSave({
     title: '¿Registrar otro viaje igual, ahora?', ok: 'Sí, repetir', run: () => saveTrips(rec, opId),
@@ -308,7 +308,7 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
   const freq = useFrequent();
   const obras = useObras(), past = useRecent('trips');
   const [lastClient, setLastClient] = useState<string>(prefill?.clientId || '');
-  const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', material: 'Desmonte', ...base });
+  const fresh = (base: any) => ({ date: today(), time: nowTime(), trips: 1, unitPrice: 0, total: 0, payMode: 'credito', material: 'Desmonte', ...(esMiembro() && session.user ? { operator: session.user.name } : {}), ...base });
   return <CrudForm table="trips" id={id} title="Viaje" schema={tripForm()} look={tripSchema} sug={{ obra: obras, unitPrice: f => known(past.filter(t => t.clientId === f.clientId), 'unitPrice', 3).map(v => [v, money(Number(v))]) }}
     defaults={fresh(prefill || {})}
     compute={f => {
@@ -324,7 +324,7 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
       }
       return c;
     }}
-    top={(f, setF) => freq.list.length > 0 && !f.clientId && <div className="shortcuts">
+    top={(f, setF) => !esMiembro() && freq.list.length > 0 && !f.clientId && <div className="shortcuts">
       <span>Repetir un viaje frecuente (un toque y se llena todo)</span>
       <div className="chips scroll">{freq.list.map(t => <button type="button" key={t.id} data-testid="repeat-trip" onClick={() => { setLastClient(t.clientId); setF({ ...fresh({}), ...pick(t), total: round2(Number(t.unitPrice) || 0) }); }}>
         <b>{cn(t.clientId)}</b><small>{[t.material, t.origin && t.origin + ' → ' + (t.destination || '')].filter(Boolean).join(' · ') || un(t.unitId)}{can('precios') && t.unitPrice ? ' · ' + money(t.unitPrice) : ''}</small>

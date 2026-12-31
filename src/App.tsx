@@ -16,6 +16,7 @@ import { SyncPanel } from './pages/sync';
 import { OfflineIndicator } from './ui/registro';
 import { hasConfig } from './logic/sync';
 import { REGISTRA, esMiembro } from './logic/miembro';
+import { AvisoRegistros } from './pages/chofer';
 import { AccesoQuitado, Entrar } from './pages/accesos';
 
 function useSession() {
@@ -128,10 +129,10 @@ function Header() {
   useEffect(() => { if (f !== 'all' && units.length && !units.find(u => u.id === f)) setF('all'); }, [units.length]);
   return <header className="top">
     <button className="brand" onClick={() => go('inicio')} aria-label="Inicio"><Logo s={34} /><span>P&R GROUP</span></button>
-    <select className="unit-filter" aria-label="Unidad" value={f} onChange={e => setF(e.target.value)} data-testid="unit-filter">
+    {!(esMiembro() && units.length < 2) && <select className="unit-filter" aria-label="Unidad" value={f} onChange={e => setF(e.target.value)} data-testid="unit-filter">
       {(session.user?.role === 'admin' || !session.user?.unitIds?.length) && <option value="all">Toda la flota</option>}
       {units.map(u => <option key={u.id} value={u.id}>{u.code}</option>)}
-    </select>
+    </select>}
     <div className="grow" />
     <OfflineIndicator />
     <button className="bell" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} data-testid="theme" onClick={() => { setTheme(dark ? 'light' : 'dark'); setDark(!dark); }}>
@@ -147,6 +148,7 @@ function Header() {
 const NAV = [
   { k: 'inicio', l: 'Inicio', i: 'home' },
   { k: 'cobranzas', l: 'Cobros', i: 'money', perm: 'cobranzas' },
+  { k: 'viajes', l: 'Viajes', i: 'dump', perm: 'viajes', chofer: true },
   { k: '+', l: 'Registrar', i: 'plus' },
   { k: 'flota', l: 'Flota', i: 'truck' },
   { k: 'mas', l: 'Más', i: 'menu' },
@@ -154,7 +156,7 @@ const NAV = [
 const SECTION: Record<string, string> = {
   viajes: 'inicio', alquileres: 'inicio', cotizaciones: 'inicio', clientes: 'inicio', operaciones: 'inicio', asistente: 'inicio',
   unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
-  gastos: 'mas', nube: 'mas', reportes: 'mas', accesos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
+  gastos: 'mas', nube: 'mas', reportes: 'mas', seguimiento: 'inicio', accesos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
 };
 
 export default function App() {
@@ -162,10 +164,10 @@ export default function App() {
   const route = useRoute();
   const [quick, setQuick] = useState(false);
   const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => u.active).sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || a.createdAt - b.createdAt));
-  // bloqueo por inactividad (5 min)
+  // bloqueo por inactividad: 5 min; 1 hora en el celular del chofer, que solo tiene lo suyo y registra durante todo el día
   useEffect(() => {
     if (!user) return;
-    let t: any; const reset = () => { clearTimeout(t); t = setTimeout(() => session.set(null), 5 * 60 * 1000); };
+    let t: any; const reset = () => { clearTimeout(t); t = setTimeout(() => session.set(null), (esMiembro() ? 60 : 5) * 60 * 1000); };
     const ev = ['pointerdown', 'keydown']; ev.forEach(e => addEventListener(e, reset)); reset();
     return () => { clearTimeout(t); ev.forEach(e => removeEventListener(e, reset)); };
   }, [user?.id]);
@@ -201,17 +203,18 @@ export default function App() {
   if (!users.length) return <><Setup /><Overlays /></>;
   if (!user) return <><Lock users={users} /><Overlays /></>;
   const soloMira = esMiembro() && !Object.keys(REGISTRA).some(p => canWrite(p as any));
-  const sec = SECTION[route[0]] || route[0];
+  const sec = route[0] === 'viajes' && esMiembro() && !can('cobranzas') ? 'viajes' : SECTION[route[0]] || route[0];
   return <div className="app">
     <Header />
     <main key={route[0]}><Boundary resetKey={route.join('/')}><Router route={route} /></Boundary></main>
     <nav className="bottom">
-      {NAV.filter(n => n.k === '+' ? !soloMira : !n.perm || can(n.perm as any)).map(n => n.k === '+'
+      {NAV.filter(n => !n.chofer || (esMiembro() && !can('cobranzas'))).filter(n => n.k === '+' ? !soloMira : !n.perm || can(n.perm as any)).map(n => n.k === '+'
         ? <button key="+" className="fab" aria-label="Registrar" data-testid="fab" onClick={() => setQuick(true)}><span><Icon n="plus" s={30} /></span></button>
         : <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}><Icon n={n.i} s={24} /><span>{n.l}</span></button>)}
     </nav>
     {quick && <QuickAdd onClose={() => setQuick(false)} />}
     <Overlays />
+    {!esMiembro() && can('viajes') && <AvisoRegistros />}
     <span hidden data-today={today()} />
   </div>;
 }

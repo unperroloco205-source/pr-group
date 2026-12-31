@@ -399,13 +399,13 @@ await step(23, 'Agregar cliente nuevo desde el formulario de viaje', async () =>
   await go('viajes/nuevo'); await page.waitForTimeout(300);
   await page.locator('#f-clientId').selectOption('__new'); await page.waitForTimeout(200);
   await page.locator('#qc-name').fill('Cliente Rápido SAC'); await page.locator('[data-testid=quick-client] summary').click(); await page.locator('#qc-ruc').fill('20100070970'); await page.locator('#qc-whatsapp').fill('912345678');
-  await page.locator('[data-testid=qc-save]').click(); await confirm();
+  await page.locator('[data-testid=qc-save]').click(); await confirm(); /* mismo RUC que otro cliente: aquí sí pregunta */ await page.waitForSelector('[data-testid=quick-client]', { state: 'detached' });
   assert((await page.locator('#f-clientId option:checked').innerText()).includes('Cliente Rápido SAC'), 'Cliente nuevo no quedó elegido');
   await fill('trips', 1); await fill('unitPrice', 100); await save();
   await go('viajes'); await page.waitForTimeout(300);
   assert((await text()).includes('Cliente Rápido SAC'), 'Viaje con cliente nuevo no guardado');
   await go('cotizaciones/nueva'); await page.waitForTimeout(300);
-  await page.getByRole('button', { name: '+ AÑADIR CLIENTE NUEVO', exact: true }).click(); await page.locator('#qc-name').fill('Otro Cliente'); await page.locator('[data-testid=qc-save]').click(); await confirm();
+  await page.getByRole('button', { name: '+ AÑADIR CLIENTE NUEVO', exact: true }).click(); await page.locator('#qc-name').fill('Otro Cliente'); await page.locator('[data-testid=qc-save]').click(); await page.waitForSelector('[data-testid=quick-client]', { state: 'detached' });
   assert(await page.locator('#f-clientName').inputValue() === 'Otro Cliente', 'Cotización no tomó el cliente nuevo');
 });
 

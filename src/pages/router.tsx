@@ -12,6 +12,7 @@ import { DocForm, DocList, ExpenseForm, ExpenseList, Fleet, FuelForm, FuelList, 
 import { ChecklistForm, ChecklistList, IncidentForm, IncidentList } from './checklist';
 import { Reports } from './reports';
 import { PeriodPage } from './period';
+import { ChoferHome, Seguimiento } from './chofer';
 import { Assistant } from './assistant';
 import { Backups, Calendar, Help, History, Logout, Notifications, Settings, Trash, UserForm, Users } from './system';
 
@@ -38,7 +39,7 @@ export function Router({ route }: { route: string[] }) {
   // una persona invitada solo registra lo que le permitieron; lo demás lo mira
   if (esMiembro() && ([...NEW, 'editar', 'duplicar'].includes(a) || b === 'nuevo') && (p === 'planes' || !PERM[p] || !canWrite(PERM[p]))) return <Page title="Sin acceso"><Empty>Tu acceso es solo para mirar esta sección.</Empty></Page>;
   switch (p) {
-    case 'inicio': return <Dashboard />;
+    case 'inicio': return esMiembro() && canWrite('viajes') ? <ChoferHome /> : <Dashboard />;
     case 'operaciones': return <OpsMenu />;
     case 'mas': return <MoreMenu />;
     case 'flota': return <Fleet />;
@@ -75,6 +76,7 @@ export function Router({ route }: { route: string[] }) {
     case 'notificaciones': return <Notifications />;
     case 'usuarios': return crud(a, b, Users, UserForm);
     case 'accesos': return !a ? <Accesos /> : <AccesoForm key={a} id={NEW.includes(a) ? undefined : a} />;
+    case 'seguimiento': return esMiembro() || !can('viajes') ? <Page title="Sin acceso"><Empty>Esta sección es del administrador.</Empty></Page> : <Seguimiento key={a + b} id={a} date={b} />;
     case 'mi-acceso': return <MiAcceso />;
     case 'configuracion': return <Settings />;
     case 'copias': return <Backups />;

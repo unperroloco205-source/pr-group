@@ -131,13 +131,17 @@ export function UnitSelect({ value, onChange, allowGeneral, required = true }: {
 export function ClientSelect({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
   const clients = useClients();
   const [adding, setAdding] = useState(false);
+  // los clientes de los últimos viajes, a un toque; el elegido siempre se ve
+  const recent = useLiveQuery(async () => [...new Set((await db.trips.toArray()).filter(t => !t.deletedAt && canUnit(t.unitId)).sort((a, b) => b.createdAt - a.createdAt).map(t => t.clientId))].slice(0, 5)) || [];
+  const chips = [...(value && !recent.includes(value) ? [value] : []), ...recent].map(id => clients.find(c => c.id === id)).filter(c => !!c);
   return <>
-    <select value={value || ''} onChange={e => e.target.value === '__new' ? setAdding(true) : onChange(e.target.value)} name="clientId" id="f-clientId" required>
-      <option value="">{clients.length ? 'Elegir cliente…' : 'Aún no hay clientes: añade el primero'}</option>
+    {chips.length > 0 && <div className="chips mat client-chips" role="group" aria-label="Clientes recientes">{chips.map(c => <button type="button" key={c.id} aria-pressed={c.id === value} className={c.id === value ? 'on' : ''} data-testid="client-chip" onClick={() => onChange(c.id)}>{c.name}</button>)}</div>}
+    <div className={chips.length ? 'client-row' : ''}><select value={value || ''} onChange={e => e.target.value === '__new' ? setAdding(true) : onChange(e.target.value)} name="clientId" id="f-clientId" required>
+      <option value="">{clients.length ? chips.length ? 'Ver todos los clientes…' : 'Elegir cliente…' : 'Aún no hay clientes: añade el primero'}</option>
       <option value="__new">+ AÑADIR CLIENTE NUEVO</option>
       {clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.ruc ? ' · ' + c.ruc : ''}</option>)}
     </select>
-    <button type="button" className="btn small client-add" onClick={() => setAdding(true)} data-testid="new-client">+ AÑADIR CLIENTE NUEVO</button>
+    <button type="button" className="btn small client-add" onClick={() => setAdding(true)} data-testid="new-client">+ AÑADIR CLIENTE NUEVO</button></div>
     {adding && <QuickClientForm onClose={() => setAdding(false)} onSaved={id => { onChange(id); setAdding(false); }} />}
   </>;
 }

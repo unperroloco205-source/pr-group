@@ -1,0 +1,31 @@
+/* Inicio del chofer y seguimiento a distancia. Pensado para una pantalla de 360 px y un celular modesto: sin fotos, videos ni desenfoques. */
+.chofer { max-width: 560px; margin: 0 auto; padding: 16px 14px 20px; display: grid; gap: 12px; }
+.chofer .pill-btn { width: 100%; margin: 0; }
+.ch-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.ch-head p { margin: 0; color: var(--muted); } .ch-head h1 { font-family: var(--head); font-size: 34px; line-height: 1.1; overflow-wrap: anywhere; }
+.ch-unit { flex: none; text-align: right; border: 1.5px solid var(--gold); border-radius: 10px; padding: 5px 11px; line-height: 1.25; }
+.ch-unit b { display: block; font-size: 15px; } .ch-unit span { font-size: 14px; color: var(--muted); }
+.ch-again, .ch-hint { width: 100%; display: flex; align-items: center; gap: 13px; text-align: left; border-radius: 20px; padding: 13px 15px; min-height: 72px; background: var(--card); border: 1.5px solid var(--gold); color: var(--ink); }
+.ch-again > span:last-child, .ch-hint > span:not(.chev) { flex: 1; } .ch-again b, .ch-hint b { display: block; font-size: 17px; } .ch-again small, .ch-hint small { display: block; color: var(--muted); font-size: 14px; }
+.ch-again .ic { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); display: grid; place-items: center; }
+.ch-hint { border-color: var(--line); min-height: 60px; } .ch-hint svg { flex: none; color: var(--gold-t); }
+.ch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ch-grid button { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 92px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); text-align: left; }
+.ch-grid svg { color: var(--gold-t); } .ch-grid b { font-size: 16px; }
+.ch-grid button:only-child { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-start; min-height: 64px; }
+:is(.ch-again, .ch-hint, .ch-grid button):active { opacity: .75; } :is(.ch-again, .ch-hint, .ch-grid button, .day-line button):focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.ch-day { margin: 0; } .ch-day h2 { margin: 0; } .ch-day .rec-state { flex: none; align-self: center; }
+.ch-install { margin: 0; } .ch-install small { display: block; color: var(--muted); font-size: 14px; } .ch-install .actions { margin-top: 10px; }
+
+.day-line { list-style: none; margin: 8px 0 0; padding: 0; } .day-line.card { padding: 4px 14px; margin-top: 12px; } .day-line:empty { display: none; }
+.day-line li + li { border-top: 1px solid var(--line); } .day-line li { padding: 4px 0; } .day-line li > .actions { margin: 2px 0 10px 56px; }
+.day-line button:not(.btn, .thumb button) { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 0; border: 0; background: none; color: inherit; text-align: left; }
+.day-line time { flex: none; width: 46px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--gold-t); }
+.day-line button > span:not(.rec-state) { flex: 1; } .day-line button b { display: block; overflow-wrap: anywhere; } .day-line small { display: block; color: var(--muted); font-size: 13px; }
+.day-line .rec-state { flex: none; }
+
+@media (max-width: 520px) { .form.simple .client-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; } :root:root:root .form.simple .client-row .client-add { margin: 0; width: auto; max-width: 150px; font-size: 13px; line-height: 1.2; background: var(--gold); border-color: var(--gold); color: var(--gold-ink); } }
+.client-chips { margin: 0 0 8px; } .client-chips button { min-height: 46px; max-width: 100%; overflow-wrap: anywhere; }
+/* formulario del chofer: botones grandes y siempre a la vista */
+.form.simple .sticky-actions .btn { min-height: 54px; } .form.simple .sticky-actions .grow { display: none; } .form.simple .sticky-actions .btn.primary { flex: 1; font-size: 18px; }
+.form.simple .chips.mat button { min-height: 48px; } .form.simple .stepper button { min-height: 56px; }

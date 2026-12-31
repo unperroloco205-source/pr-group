@@ -75,6 +75,13 @@ describe('lo que la empresa recibe', () => {
     expect(await db.trips.get('viaje-fab-1')).toMatchObject({ origin: 'CORREGIDO', total: 300 });
     expect((await db.audit.toArray()).some(x => x.label?.startsWith('Envío no aceptado') && JSON.stringify(x.changes).includes('TARDE'))).toBe(true);
   });
+  it('corregir un horómetro mal escrito corrige la lectura y la unidad, sin dejar otra lectura', async () => {
+    const a = acc(['viajes']); const u0 = (await db.units.get(envio().unitId))!.hourmeter || 0;
+    await recibir(a, 'trips', envio({ hourEnd: u0 + 9000 })); expect((await db.units.get(envio().unitId))!.hourmeter).toBe(u0 + 9000);
+    await recibir(a, 'trips', envio({ hourEnd: u0 + 9, updatedAt: 11 }));
+    expect((await db.units.get(envio().unitId))!.hourmeter).toBe(u0 + 9);
+    expect((await db.hourlogs.toArray()).filter(h => !h.deletedAt && h.id === 'hm-viaje-fab-1').map(h => h.value)).toEqual([u0 + 9]);
+  });
   it('rechaza otra unidad, unidades que no existen, tablas financieras y basura', async () => {
     const a = acc(['viajes'], { units: ['h1'] });
     expect(await recibir(a, 'trips', envio({ unitId: 'unidad-h2' }))).toBe('rechazado');

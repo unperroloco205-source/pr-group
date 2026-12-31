@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, DATA_TABLES, TABLE_LABEL, type Conflict, type DataTable } from '../db';
 import { alive, can, canUnit, session } from '../data';
+import { esMiembro } from '../logic/miembro';
 import { resolveConflict, canResolve } from '../logic/conflicts';
 import { fdate, fdatetime, money } from '../logic/format';
 import { sameValue } from '../logic/merge';
@@ -26,6 +27,13 @@ export interface SavePlan<T> {
 let openPlan: (p: SavePlan<any>, res: (r: { value: any } | null) => void) => void = (_p, res) => res(null);
 /** Muestra la vista previa y guarda solo si la persona confirma. Devuelve null si volvió a editar. */
 export const confirmSave = <T,>(p: SavePlan<T>): Promise<{ value: T } | null> => new Promise(res => openPlan(p, res));
+
+/** Guarda sin otra pantalla, cuando la propia hoja ya muestra todo lo que se va a guardar y no hay avisos. El resultado se informa igual. */
+export async function saveNow<T>(p: Pick<SavePlan<T>, 'run' | 'done'>): Promise<{ value: T }> {
+  const t0 = Date.now(), value = await p.run(), refs = await savedSince(t0);
+  toast(<SavedResult msg={typeof p.done === 'string' ? p.done : p.done(value)} refs={refs} />, 'ok', 3500);
+  return { value };
+}
 
 export function SaveConfirmation() {
   const [s, setS] = useState<{ p: SavePlan<any>; res: (r: { value: any } | null) => void } | null>(null);
@@ -48,7 +56,7 @@ export function SaveConfirmation() {
       const value = await p.run();
       const refs = await savedSince(t0);
       setS(null); res({ value });
-      toast(<SavedResult msg={typeof p.done === 'string' ? p.done : p.done(value)} refs={refs} />, 'ok', 8000);
+      toast(<SavedResult msg={typeof p.done === 'string' ? p.done : p.done(value)} refs={refs} />, 'ok', esMiembro() ? 4500 : 8000); // en la pantalla chica del chofer tapa el botón de guardar
     } catch (e: any) { setErr(e?.message || 'No se pudo guardar.'); }
     finally { busy.current = false; setPhase('revisar'); }
   };

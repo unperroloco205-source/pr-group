@@ -12,9 +12,12 @@ import '@fontsource/oswald/latin-700.css';
 import './styles.css';
 import './registro.css';
 import './viajes.css';
+import './chofer.css';
 import { applyTheme } from './ui/theme';
+import { escucharInstalacion } from './logic/instalar';
 
 applyTheme();
+escucharInstalacion();
 import('./logic/sync').then(m => m.startSync());
 
 createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><App /></Boundary></StrictMode>);

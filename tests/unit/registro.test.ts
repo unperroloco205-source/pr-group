@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, type Client } from '../../src/db';
 import { remove, save, session } from '../../src/data';
-import { clientError, clientWarnings, findDuplicates, nameKey, repeatedIds } from '../../src/logic/clients';
+import { clientError, clientWarnings, findDuplicates, guessKind, nameKey, repeatedIds } from '../../src/logic/clients';
 import { checkOverpaid, resolveConflict } from '../../src/logic/conflicts';
 import { merge3 } from '../../src/logic/merge';
 import { registerPayments, saveOperation, saveTrips } from '../../src/logic/ops';
@@ -128,4 +128,8 @@ describe('deuda cobrada en dos equipos', () => {
     const t = await twice(); await remove('payments', 'p2'); await checkOverpaid([t.receivableId]);
     expect((await db.conflicts.toArray())[0].status).toBe('resuelto');
   });
+});
+
+describe('tipo de cliente propuesto', () => {
+  it.each([['Juan Pérez', '', 'persona'], ['Constructora El Sol', '', 'empresa'], ['Andina S.A.C.', '', 'empresa'], ['ANDINA E.I.R.L.', '', 'empresa'], ['María Sachún', '', 'persona'], ['Andina', '20100070970', 'empresa'], ['Grupo Sol', '12345678', 'persona']])('%s %s → %s', (n, id, k) => expect(guessKind(n, id)).toBe(k));
 });

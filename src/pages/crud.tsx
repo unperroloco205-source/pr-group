@@ -219,14 +219,14 @@ export function CrudForm({ table, id, title, schema: base, sug, defaults = {}, c
     if (more) { form.setF(again!(f)); window.scrollTo({ top: 0, behavior: 'smooth' }); } else back();
   };
   return <Page title={(id ? 'Editar ' : 'Nuevo: ') + title}>
-    <form className="card form" onInput={d.touch} onClick={e => { if ((e.target as Element).closest('.seg:not(.form-mode), .chips, .stepper, .check')) d.touch(); }} onSubmit={e => {
+    <form className={'card form' + (esMiembro() ? ' simple' : '')} onInput={d.touch} onClick={e => { if ((e.target as Element).closest('.seg:not(.form-mode), .chips, .stepper, .check')) d.touch(); }} onSubmit={e => {
       e.preventDefault();
       submit(!!again && (e.nativeEvent as SubmitEvent).submitter?.getAttribute('data-again') === '1').catch(er => toast(er.message || 'Error al guardar', 'bad'));
     }}>
-      {schema.some(x => x.adv) && modeBar}
+      {schema.some(x => x.adv) && !esMiembro() && modeBar}
       {d.bar}
       {!id && top?.(form.f, form.setF)}
-      <Fields schema={schema} form={form} summary={id ? undefined : summary?.(form.f)} full={full} />
+      <Fields schema={schema} form={form} summary={id ? undefined : summary?.(form.f)} full={full && !esMiembro()} />
       {extra?.(form.f, form.set as any)}
       {id && <><Stamp r={form.f} t={table} /><RecordHistory id={id} /></>}
       <div className="row end sticky-actions">
@@ -238,7 +238,7 @@ export function CrudForm({ table, id, title, schema: base, sug, defaults = {}, c
         }}>Eliminar</button>}
         <div className="grow" />
         <button type="button" className="btn ghost" onClick={back}>Cancelar</button>
-        {!id && again && <button type="submit" className="btn" data-again="1">Guardar y otro</button>}
+        {!id && again && !esMiembro() && <button type="submit" className="btn" data-again="1">Guardar y otro</button>}
         <button type="submit" className="btn primary">Guardar</button>
       </div>
     </form>

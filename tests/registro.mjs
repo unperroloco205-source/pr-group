@@ -9,7 +9,7 @@ const state = async (d, t, id) => (await d.all(t)).find(r => r.id === id)?.sync;
 /** Cliente nuevo desde el formulario de viaje y el viaje, sin salir de la pantalla. */
 async function quick(d, name, price) {
   await d.go('viajes/nuevo'); await d.page.locator('#f-clientId').selectOption('__new');
-  await d.page.locator('#qc-name').fill(name); await d.page.locator('[data-testid=qc-save]').click(); await confirm(d.page);
+  await d.page.locator('#qc-name').fill(name); await d.page.locator('[data-testid=qc-save]').click(); await d.page.waitForSelector('[data-testid=quick-client]', { state: 'detached' });
   const c = (await d.all('clients')).find(x => x.name === name); assert(c, 'No se creó ' + name);
   same(await d.page.locator('#f-clientId').inputValue(), c.id, 'El cliente nuevo no quedó elegido');
   await d.fill('unitPrice', price); await d.save();
@@ -155,7 +155,7 @@ await step('G13', 'Borrador: cerrar la app a medio llenar y continuar; confirmar
 await step('G14', 'El chofer registra cliente y viaje rápido, sin ver importes ni decidir conflictos', async () => {
   const A = await device('A'); const p = A.page; await A.go('usuarios/nuevo'); await p.locator('#f-name').fill('Chofer'); await p.locator('input[name=pin]').fill('2222'); await A.save();
   await A.go('salir'); await A.login('2222', 'Chofer');
-  await A.go('viajes/nuevo'); await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('CLIENTE DEL CHOFER'); await p.locator('[data-testid=qc-save]').click(); await confirm(p);
+  await A.go('viajes/nuevo'); await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('CLIENTE DEL CHOFER'); await p.locator('[data-testid=qc-save]').click(); await p.waitForSelector('[data-testid=quick-client]', { state: 'detached' });
   await p.getByRole('button', { name: 'Guardar', exact: true }).click(); assert(!/S\/|Precio|Total/.test(await p.locator('.confirm').innerText()), 'Ve importes'); await confirm(p);
   same((await A.all('trips')).length, 1, 'Viajes'); assert(!/S\//.test(await panel(A)), 'El panel muestra importes');
 });

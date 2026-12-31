@@ -34,6 +34,16 @@ export const nameKey = (s = '') => {
   return plain.replace(LEGAL, ' ').replace(/\s+/g, ' ').trim() || plain;
 };
 
+const COMPANY_WORD = /\b(constructora|consorcio|municipalidad|empresa|ferreteria|inversiones|servicios|contratistas|ingenieros|corporacion|grupo|transportes|asociacion|cooperativa|sac|sacs|saa|eirl|srl|ltda)\b/;
+/** Tipo de cliente según lo escrito: se propone solo y la persona lo puede cambiar. */
+export function guessKind(name = '', id = ''): 'persona' | 'empresa' {
+  const d = digits(id);
+  if (d.length === 8 || /^1\d{10}$/.test(d)) return 'persona';
+  if (/^20\d{9}$/.test(d)) return 'empresa';
+  const plain = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\./g, '').replace(/\bs a c\b/, 'sac').replace(/\be i r l\b/, 'eirl');
+  return COMPANY_WORD.test(plain) ? 'empresa' : 'persona';
+}
+
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
