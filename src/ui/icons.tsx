@@ -1,5 +1,9 @@
+import { splitName, type Company } from '../logic/company';
+
 /** Íconos simples (trazo) para toda la app. */
 const P: Record<string, string> = {
+  phone: 'M6.5 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-3.2a1 1 0 0 0-.8-1l-3.4-.7a1 1 0 0 0-1 .4l-1 1.5a14 14 0 0 1-6.3-6.3l1.5-1a1 1 0 0 0 .4-1l-.7-3.4a1 1 0 0 0-1-.8Z',
+  pin: 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
   home: 'M3 11 12 3l9 8M5 9.5V21h5v-6h4v6h5V9.5',
   truck: 'M2 16V6h11v10M13 9h5l4 4v3h-9M6 19a2 2 0 1 0 0-.01M18 19a2 2 0 1 0 0-.01M2 16h2M8 16h8',
   dump: 'M2 15 5 7h9l2 8M16 10h3l3 3v2h-6M6 19a2 2 0 1 0 0-.01M18 19a2 2 0 1 0 0-.01M2 15h20',
@@ -54,4 +58,10 @@ export function LogoFull() {
     <b><span className="silver">P&amp;R</span> <span className="cyan">GROUP</span></b>
     <span className="sub"><i />INVERSIONES Y SERVICIOS S.A.C.<i /></span>
   </div>;
+}
+
+/** Membrete: logo, razón social y RUC (cotización en pantalla y menú Más). */
+export function Letterhead({ c }: { c: Company }) {
+  const [big, small] = splitName(c.name);
+  return <><img src={c.logo || MONO()} alt="" /><div><b>{big}</b>{small && <span>{small}</span>}{c.ruc && <em>RUC {c.ruc}</em>}</div></>;
 }

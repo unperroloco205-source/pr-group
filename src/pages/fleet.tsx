@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type DataTable, type MaintPlan } from '../db';
-import { alive, can, save } from '../data';
-import { Badge, Empty, Page, Search, ask, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
+import { db, type DataTable, type MaintPlan, type Unit } from '../db';
+import { alive, can, editable, save } from '../data';
+import { esMiembro } from '../logic/miembro';
+import { Badge, Empty, Page, Search, byUnit, go, setUnitFilter, useUnitFilter, useUnitName, useUnits } from '../ui/kit';
+import { SyncStatus } from '../ui/registro';
 import { Icon } from '../ui/icons';
-import { CrudForm, type Fd } from './crud';
+import { CrudForm, known, useObras, useRecent, type Fd } from './crud';
 import { dtKey, fdate, fdt, money, num, nowTime, round2, today } from '../logic/format';
-import { docAlerts, fuelStats, logHourmeter, planStatus } from '../logic/ops';
-import { unitProfit } from './reports';
+import { adjustUnit, deleteWithReading, docAlerts, fuelAverage, fuelStats, logHourmeter, planStatus, READING_TABLES, saveWithReading } from '../logic/ops';
+import { unitProfit } from '../logic/reports';
 
 const TILE_ICON: Record<string, string> = { viajes: 'dump', alquileres: 'key', combustible: 'fuel', mantenimiento: 'wrench', horometro: 'gauge', documentos: 'doc', checklist: 'check', incidencias: 'alert', gastos: 'receipt' };
 
@@ -21,12 +23,12 @@ export function SimpleList<T = any>({ table, title, newPath, path, render, sortK
   const rows: any[] = useLiveQuery(async () => byUnit(alive(await db.table(table).toArray() as any[]), uf), [uf, table]) || [];
   const list = rows.filter(r => !q || (filter ? filter(r, q.toLowerCase()) : JSON.stringify(r).toLowerCase().includes(q.toLowerCase())))
     .sort((a: any, b: any) => sortKey === 'date' ? dtKey(b).localeCompare(dtKey(a)) : String(b[sortKey] || '').localeCompare(String(a[sortKey] || '')) || b.createdAt - a.createdAt);
-  return <Page title={title} actions={<button className="btn primary" onClick={() => go(newPath)}>+ Nuevo</button>}>
+  return <Page title={title} actions={editable(table) && <button className="btn primary" onClick={() => go(newPath)}>+ Nuevo</button>}>
     {top?.(rows)}
     <Search value={q} onChange={setQ} />
     {!list.length && <Empty>Sin registros para esta unidad.</Empty>}
     <div className="list">{list.map(r => { const x = render(r); return <button key={r.id} className="item" onClick={() => go(path + r.id)}>
-      <div><b>{x.t}</b>{x.s && <small>{x.s}</small>}</div>{x.r && <div className="right">{x.r}</div>}
+      <div><b>{x.t}</b>{x.s && <small>{x.s}</small>}</div><div className="right">{x.r}<SyncStatus t={table} r={r} compact /></div>
     </button>; })}</div>
   </Page>;
 }
@@ -61,19 +63,19 @@ export function Fleet() {
 
 const unitSchema: Fd[] = [
   { k: 'code', l: 'Código', req: true, ph: 'HOWO 02' }, { k: 'plate', l: 'Placa' },
-  { k: 'brand', l: 'Marca', req: true }, { k: 'model', l: 'Modelo' }, { k: 'year', l: 'Año' },
-  { k: 'type', l: 'Tipo', ph: 'Volquete 6x4' }, { k: 'capacity', l: 'Capacidad (m³)' },
-  { k: 'hourmeter', l: 'Horómetro actual', t: 'number' }, { k: 'fuelCapacity', l: 'Capacidad del tanque (gal)', t: 'number' },
-  { k: 'active', l: 'Unidad activa', t: 'check' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+  { k: 'brand', l: 'Marca', req: true }, { k: 'model', l: 'Modelo' }, { k: 'year', l: 'Año', adv: true },
+  { k: 'type', l: 'Tipo', ph: 'Volquete 6x4', adv: true }, { k: 'capacity', l: 'Capacidad (m³)', adv: true },
+  { k: 'hourmeter', l: 'Horómetro actual', t: 'number' }, { k: 'fuelCapacity', l: 'Capacidad del tanque (gal)', t: 'number', adv: true },
+  { k: 'active', l: 'Unidad activa', t: 'check' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
 ];
 export function UnitForm({ id }: { id?: string }) {
   return <CrudForm table="units" id={id} title="Unidad" schema={unitSchema} defaults={{ brand: 'Sinotruk HOWO', model: 'Volquete', hourmeter: 0, active: true }}
     validate={f => !f.code?.trim() ? 'Ingresa el código' : null}
-    onSave={async f => {
+    onSave={async (f, opId) => {
       const dup = alive(await db.units.toArray()).find(u => u.code.trim().toLowerCase() === f.code.trim().toLowerCase() && u.id !== f.id);
       if (dup) throw new Error('Ya existe una unidad con ese código');
       const isNew = !f.id;
-      const u = await save('units', { ...f, code: f.code.trim() });
+      const u = await save('units', { ...f, id: f.id || opId, code: f.code.trim() });
       if (isNew) await save('plans', { unitId: u.id, name: 'Cambio de aceite de motor y filtros', everyHours: 250, lastHourmeter: u.hourmeter || 0, warnHours: 25, active: true } as any);
     }} canDelete={false} />;
 }
@@ -84,15 +86,18 @@ export function UnitDetail({ id }: { id: string }) {
   if (!u) return null;
   return <Page title={u.code} photo="flota" actions={can('flota') && <button className="btn" onClick={() => go('unidades/editar/' + id)}>Editar</button>}>
     <div className="card">
-      <p>{u.brand} {u.model} {u.year || ''} · Placa <b>{u.plate || '—'}</b> · {u.type || ''} {u.capacity ? u.capacity + ' m³' : ''}</p>
-      <p>Horómetro: <b data-testid="unit-hm">{num(u.hourmeter)} h</b></p>
-      {p && can('precios') && <div className="kpis three">
+      <div className="unit-facts">
+        <div><span>Placa</span><b className="plate">{u.plate || '—'}</b></div>
+        <div><span>Horómetro</span><b data-testid="unit-hm">{num(u.hourmeter)} h</b></div>
+      </div>
+      <p className="muted">{[[u.brand, u.model, u.year].filter(Boolean).join(' '), u.type, u.capacity && u.capacity + ' m³'].filter(Boolean).join(' · ')}</p>
+      {p && can('precios') && (!esMiembro() || can('reportes')) && <div className="kpis three">
         <div><span>Ingresos</span><b>{money(p.income)}</b></div><div><span>Costos</span><b>{money(p.cost)}</b></div><div><span>Utilidad</span><b className={p.income - p.cost >= 0 ? 'ok-t' : 'bad-t'}>{money(p.income - p.cost)}</b></div>
       </div>}
-      {p && <p className="muted">{p.trips} viajes · {p.rentals} alquileres · {num(p.gallons)} gal · {p.maint} mantenimientos{can('precios') && p.hours ? ` · costo por hora ${money(p.cost / p.hours)}` : ''}</p>}
+      {p && !esMiembro() && <p className="muted">{p.trips} viajes · {p.rentals} alquileres · {num(p.gallons)} gal · {p.maint} mantenimientos{can('precios') && p.hours ? ` · costo por hora ${money(p.cost / p.hours)}` : ''}</p>}
     </div>
     <div className="tiles">
-      {[['viajes', 'Viajes'], ['alquileres', 'Alquileres'], ['combustible', 'Combustible'], ['mantenimiento', 'Mantenimiento'], ['horometro', 'Horómetro'], ['documentos', 'Expediente / documentos'], ['checklist', 'Checklist'], ['gastos', 'Gastos']]
+      {[['viajes', 'Viajes'], ['alquileres', 'Alquileres'], ['combustible', 'Combustible'], ['mantenimiento', 'Mantenimiento'], ['horometro', 'Horómetro'], ['documentos', 'Expediente / documentos'], ['checklist', 'Checklist'], ['gastos', 'Gastos']].filter(([k]) => can(k as any))
         .map(([k, l]) => <button key={k} className="tile" onClick={() => { setUnitFilter(id); go(k); }}><Icon n={TILE_ICON[k]} s={22} />{l}</button>)}
     </div>
   </Page>;
@@ -107,25 +112,42 @@ export function FuelList() {
     top={rows => rows.length > 0 && <div className="kpis three">
       <div><span>Galones</span><b>{num(rows.reduce((a: number, r: any) => a + r.gallons, 0))}</b></div>
       {can('precios') && <div><span>Gasto</span><b>{money(rows.reduce((a: number, r: any) => a + r.total, 0))}</b></div>}
-      <div><span>Prom. gal/h</span><b>{(() => { const s = stats.filter(x => x.gph); const u = s.reduce((a, x) => a + (x.used || 0), 0), h = s.reduce((a, x) => a + (x.hours || 0), 0); return h ? num(u / h) : '—'; })()}</b></div>
+      <div><span>Prom. gal/h</span><b>{(() => { const a = fuelAverage(stats); return a === undefined ? '—' : num(a); })()}</b></div>
     </div>}
     render={(r: any) => { const s = stats.find(x => x.id === r.id); return { t: `${num(r.gallons)} gal · ${un(r.unitId)}`, s: `${fdt(r.date, r.time)}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.leftover != null && r.leftover !== '' ? ' · sobrante ' + num(r.leftover) + ' gal' : ''}${s?.gph ? ' · ' + num(s.gph) + ' gal/h' : ''}${r.station ? ' · ' + r.station : ''}`, r: can('precios') && <b>{money(r.total)}</b> }; }} />;
 }
-const fuelSchema: Fd[] = [
-  { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time', req: true }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
-  { k: 'hourmeter', l: 'Horómetro al cargar', t: 'number' },
-  { k: 'leftover', l: 'Sobrante en tanque antes de cargar (gal)', t: 'number', hint: 'Sirve para calcular el consumo real' },
-  { k: 'gallons', l: 'Galones cargados', t: 'number', req: true },
-  { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'number', perm: 'precios' },
-  { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: 'precios' },
-  { k: 'station', l: 'Grifo / proveedor', adv: true }, { k: 'receipt', l: 'N° comprobante', adv: true },
-  { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
-];
+const soles = (vs: string[]) => vs.map(v => [v, money(Number(v))] as [string, string]);
+/** Fecha, hora y unidad que se llenaron solas, a la vista aunque estén plegadas. */
+const when = (un: (id?: string) => string) => (f: any) => [f.date === today() ? 'Hoy' : fdate(f.date), f.time, f.unitId === 'general' ? 'General' : un(f.unitId)].filter(x => x && x !== '—').join(' · ');
+/** Con varias unidades se elige siempre; con una sola ya se sabe cuál es. */
+const unitAdv = (n: number) => n < 2;
+const hmHint = (units: Unit[]) => (f: any) => { const u = units.find(x => x.id === f.unitId); return u?.hourmeter ? `Última lectura: ${num(u.hourmeter)} h` : ''; };
+const hmWarn = (units: Unit[], f: any, id?: string) => { const u = units.find(x => x.id === f.unitId); return !id && f.hourmeter && u && f.hourmeter < u.hourmeter ? [`El horómetro (${num(f.hourmeter)} h) es menor que la última lectura (${num(u.hourmeter)} h).`] : []; };
+
+/** Quien carga combustible o lleva el volquete al taller sabe cuánto pagó: puede anotarlo aunque no vea los demás importes. */
+const paga = () => esMiembro() ? undefined : 'precios' as const;
+
 export function FuelForm({ id }: { id?: string }) {
-  return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={fuelSchema} defaults={{ date: today(), time: nowTime(), gallons: '', pricePerGallon: '', total: 0 }}
+  const units = useUnits(), un = useUnitName(), past = useRecent('fuel');
+  const schema: Fd[] = [
+    { k: 'unitId', l: 'Unidad', t: 'unit', req: true, adv: unitAdv(units.length) },
+    { k: 'gallons', l: 'Galones cargados', t: 'chipnum', req: true, o: known(past, 'gallons', 4).map(v => [v, num(Number(v)) + ' gal']) },
+    { k: 'pricePerGallon', l: 'Precio por galón (S/)', t: 'chipnum', perm: paga(), o: soles(known(past, 'pricePerGallon', 3)) },
+    { k: 'total', l: 'Total (S/)', t: 'number', ro: true, perm: paga() },
+    { k: 'hourmeter', l: 'Horómetro al cargar', t: 'number', hint: hmHint(units) },
+    { k: 'leftover', l: 'Sobrante en tanque antes de cargar (gal)', t: 'number', hint: 'Sirve para calcular el consumo real' },
+    { k: 'attachmentIds', l: 'Foto del comprobante', t: 'files' },
+    { k: 'date', l: 'Fecha', t: 'date', req: true, adv: true }, { k: 'time', l: 'Hora', t: 'time', req: true, adv: true },
+    { k: 'station', l: 'Grifo / proveedor', t: 'chips', adv: true, o: known(past, 'station') }, { k: 'receipt', l: 'N° comprobante', adv: true },
+    { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
+  ];
+  return <CrudForm table="fuel" id={id} title="Carga de combustible" schema={schema} defaults={{ date: today(), time: nowTime(), gallons: '', pricePerGallon: '', total: 0 }}
     compute={f => ({ total: round2((Number(f.gallons) || 0) * (Number(f.pricePerGallon) || 0)) })}
     validate={f => !(Number(f.gallons) > 0) ? 'Ingresa los galones' : null}
-    onSave={async f => { await save('fuel', f); if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'combustible', undefined, f.time); }} />;
+    summary={when(un)} done={() => 'Carga de combustible guardada'}
+    warn={f => [...hmWarn(units, f, id), ...(can('precios') && !(Number(f.total) > 0) ? ['El precio está en cero: no sumará como gasto.'] : []),
+      ...(!id && past.some(x => x.unitId === f.unitId && x.date === f.date && x.gallons === f.gallons) ? ['Ya registraste una carga igual ese día.'] : [])]}
+    onSave={(f, opId) => saveWithReading('fuel', { ...f, id: f.id || opId })} onDelete={id => deleteWithReading('fuel', id)} />;
 }
 
 // ================= MANTENIMIENTO =================
@@ -138,7 +160,7 @@ export function MaintList() {
   }, [uf]) || [];
   return <SimpleList table="maintenance" title="Mantenimiento" newPath="mantenimiento/nuevo" path="mantenimiento/"
     top={() => <div className="card">
-      <div className="row"><h3 className="grow">Alertas preventivas</h3><button className="btn small" onClick={() => go('planes/nuevo')}>+ Plan</button></div>
+      <div className="row"><h3 className="grow">Alertas preventivas</h3>{editable('plans') && <button className="btn small" onClick={() => go('planes/nuevo')}>+ Plan</button>}</div>
       {!plans.length && <p className="muted">Sin planes. Crea uno, por ejemplo “Cambio de aceite cada 250 h”.</p>}
       <div className="list">{plans.map(({ p, s }) => <button key={p.id} className="item" onClick={() => go('planes/' + p.id)}>
         <div><b>{p.name}</b><small>{un(p.unitId)}{p.everyHours ? ` · cada ${p.everyHours} h (próximo a ${num(s.nextH)} h)` : ''}{p.everyDays ? ` · cada ${p.everyDays} días${s.nextD ? ' (' + fdate(s.nextD) + ')' : ''}` : ''}</small></div>
@@ -148,33 +170,40 @@ export function MaintList() {
     render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.kind}${r.hourmeter ? ' · ' + num(r.hourmeter) + ' h' : ''}${r.workshop ? ' · ' + r.workshop : ''}`, r: <>{can('precios') && <b>{money(r.cost)}</b>}<Badge k={r.status === 'realizado' ? 'ok' : 'warn'}>{r.status}</Badge></> })} />;
 }
 
+const WORKS = ['Cambio de aceite y filtros', 'Engrase', 'Frenos', 'Llantas', 'Sistema eléctrico', 'Sistema hidráulico', 'Revisión general'];
 export function MaintForm({ id, prefill }: { id?: string; prefill?: any }) {
   const units = useUnits();
   const plans = useLiveQuery(async () => alive(await db.plans.toArray())) || [];
+  const un = useUnitName(), past = useRecent('maintenance');
   const schema: Fd[] = [
-    { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
-    { k: 'kind', l: 'Tipo', t: 'select', o: [['preventivo', 'Preventivo'], ['correctivo', 'Correctivo']] },
-    { k: 'status', l: 'Estado', t: 'select', o: [['realizado', 'Realizado'], ['programado', 'Programado']] },
-    { k: 'hourmeter', l: 'Horómetro', t: 'number', req: true }, { k: 'description', l: 'Trabajo realizado', req: true, wide: true },
-    { k: 'planId', l: 'Plan preventivo que reinicia', t: 'select', o: [['', 'Ninguno'], ...plans.map(p => [p.id, p.name + ' · ' + (units.find(u => u.id === p.unitId)?.code || '')] as [string, string])] },
-    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: 'precios' }, { k: 'workshop', l: 'Taller / mecánico', adv: true },
-    { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
+    { k: 'unitId', l: 'Unidad', t: 'unit', req: true, adv: unitAdv(units.length) },
+    { k: 'description', l: 'Trabajo realizado', t: 'chips', req: true, wide: true, ph: 'Toca una opción o escribe', o: [...new Set([...WORKS, ...known(past, 'description', 4)])] },
+    { k: 'kind', l: 'Tipo', t: 'seg', o: [['preventivo', 'Preventivo'], ['correctivo', 'Correctivo']] },
+    { k: 'status', l: 'Estado', t: 'seg', o: [['realizado', 'Realizado'], ['programado', 'Programado']] },
+    { k: 'hourmeter', l: 'Horómetro', t: 'chipnum', req: true, o: f => { const u = units.find(x => x.id === f.unitId); return u?.hourmeter ? [[String(u.hourmeter), `Última lectura: ${num(u.hourmeter)} h`]] : []; } },
+    { k: 'cost', l: 'Costo total (S/)', t: 'number', perm: paga() },
+    { k: 'planId', l: 'Plan preventivo que reinicia', t: 'pick', show: f => plans.some(p => p.unitId === f.unitId), o: f => [['', 'Ninguno'], ...plans.filter(p => p.unitId === f.unitId || p.id === f.planId).map(p => [p.id, p.name] as [string, string])] },
+    { k: 'attachmentIds', l: 'Fotos y comprobantes', t: 'files' },
+    { k: 'date', l: 'Fecha', t: 'date', req: true, adv: f => f.status !== 'programado' }, { k: 'time', l: 'Hora', t: 'time', adv: true },
+    { k: 'workshop', l: 'Taller / mecánico', t: 'chips', adv: true, o: known(past, 'workshop') }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
   ];
   return <CrudForm table="maintenance" id={id} title="Mantenimiento" schema={schema} defaults={{ date: today(), time: nowTime(), kind: 'preventivo', status: 'realizado', cost: 0, planId: '', ...prefill }}
     validate={f => f.planId && plans.find(p => p.id === f.planId)?.unitId !== f.unitId ? 'El plan elegido es de otra unidad' : null}
-    onSave={async f => {
-      const m = await save('maintenance', f);
-      if (f.hourmeter) await logHourmeter(f.unitId, f.date, f.hourmeter, 'mantenimiento', undefined, f.time);
+    done={() => 'Mantenimiento guardado'} draft={!prefill} summary={when(un)}
+    warn={f => [...hmWarn(units, f, id), ...(!id && past.some(x => x.unitId === f.unitId && x.date === f.date && x.description === f.description) ? ['Ya registraste ese trabajo el mismo día.'] : [])]}
+    onSave={async (f, opId) => {
+      const m = await saveWithReading('maintenance', { ...f, id: f.id || opId });
+      if (esMiembro()) return; // el plan y la incidencia los actualiza la empresa al recibirlo
       if (f.planId && f.status === 'realizado') { const p = await db.plans.get(f.planId); if (p) await save('plans', { ...p, lastHourmeter: f.hourmeter, lastDate: f.date }); }
       if (f.incidentId) { const i = await db.incidents.get(f.incidentId); if (i) await save('incidents', { ...i, maintenanceId: m.id, status: f.status === 'realizado' ? 'cerrada' : 'en_mantenimiento' }); }
-    }} />;
+    }} onDelete={id => deleteWithReading('maintenance', id)} />;
 }
 
 const planSchema: Fd[] = [
   { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'name', l: 'Nombre', req: true, ph: 'Cambio de aceite' },
   { k: 'everyHours', l: 'Cada cuántas horas', t: 'number' }, { k: 'everyDays', l: 'Cada cuántos días', t: 'number' },
   { k: 'lastHourmeter', l: 'Horómetro del último servicio', t: 'number' }, { k: 'lastDate', l: 'Fecha del último servicio', t: 'date' },
-  { k: 'warnHours', l: 'Avisar con cuántas horas de anticipación', t: 'number' }, { k: 'active', l: 'Plan activo', t: 'check' },
+  { k: 'warnHours', l: 'Avisar con cuántas horas de anticipación', t: 'number', adv: true }, { k: 'active', l: 'Plan activo', t: 'check' },
 ];
 export function PlanForm({ id }: { id?: string }) {
   return <CrudForm table="plans" id={id} title="Plan preventivo" schema={planSchema} defaults={{ active: true, warnHours: 25, lastDate: today() }}
@@ -188,13 +217,20 @@ export function HourList() {
     render={(r: any) => ({ t: `${num(r.value)} h · ${un(r.unitId)}`, s: `${fdt(r.date, r.time)}${r.source ? ' · desde ' + r.source : ''}${r.note ? ' · ' + r.note : ''}` })} />;
 }
 export function HourForm({ id }: { id?: string }) {
-  return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" defaults={{ date: today(), time: nowTime() }}
-    schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true }]}
+  return <CrudForm table="hourlogs" id={id} title="Lectura de horómetro" done={() => 'Lectura guardada'}
+    warn={async f => { const u = f.id ? undefined : await db.units.get(f.unitId); return u && f.value < u.hourmeter ? [`La lectura (${num(f.value)}) es menor que la actual (${num(u.hourmeter)}).`] : []; }} defaults={{ date: today(), time: nowTime() }}
+    schema={[{ k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'value', l: 'Lectura (horas)', t: 'number', req: true }, { k: 'note', l: 'Nota', wide: true, adv: true }]}
+    onDelete={id => deleteWithReading('hourlogs', id)}
     onSave={async f => {
-      const u = await db.units.get(f.unitId);
-      if (!f.id && u && f.value < u.hourmeter && !(await ask(`La lectura (${f.value}) es menor que la actual (${u.hourmeter}). ¿Guardar igual?`))) throw new Error('Cancelado');
-      if (f.id) { await save('hourlogs', f); const max = Math.max(...alive(await db.hourlogs.where('unitId').equals(f.unitId).toArray()).map(h => h.value)); if (u) await save('units', { ...u, hourmeter: max }); }
-      else await logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note, f.time);
+      if (!f.id) return logHourmeter(f.unitId, f.date, Number(f.value), 'manual', f.note, f.time);
+      if (esMiembro()) { await save('hourlogs', f); return; }
+      await db.transaction('rw', READING_TABLES('hourlogs'), async () => {
+        const prev = (await db.hourlogs.get(f.id))!;
+        await save('hourlogs', f);
+        const moved = prev.unitId !== f.unitId;
+        if (moved) await adjustUnit(prev.unitId, prev.value, undefined, prev.before);
+        await adjustUnit(f.unitId, moved ? undefined : prev.value, Number(f.value), prev.before);
+      });
     }} />;
 }
 
@@ -207,14 +243,21 @@ export function ExpenseList() {
     render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.category}${r.provider ? ' · ' + r.provider : ''}`, r: <b>{money(r.amount)}</b> })} />;
 }
 export function ExpenseForm({ id }: { id?: string }) {
-  return <CrudForm table="expenses" id={id} title="Gasto" defaults={{ date: today(), time: nowTime(), category: 'Repuestos', amount: '' }}
+  const units = useUnits(), un = useUnitName(), past = useRecent('expenses'), obras = useObras();
+  const same = (f: any) => past.filter(x => x.category === f.category);
+  return <CrudForm table="expenses" id={id} title="Gasto" done={() => 'Gasto guardado'} defaults={{ date: today(), time: nowTime(), category: '', amount: '' }}
     schema={[
-      { k: 'description', l: 'Descripción', req: true, wide: true }, { k: 'amount', l: 'Monto (S/)', t: 'number', req: true },
-      { k: 'category', l: 'Categoría', t: 'select', o: EXPENSE_CATS },
-      { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unitg', req: true },
+      { k: 'category', l: 'Categoría', t: 'pick', req: true, o: EXPENSE_CATS },
+      { k: 'amount', l: 'Monto (S/)', t: 'chipnum', req: true, o: f => soles(known(same(f), 'amount', 4)) },
+      { k: 'description', l: 'Descripción', t: 'chips', wide: true, ph: 'Vacío = el nombre de la categoría', o: f => known(same(f), 'description', 4).filter(x => x !== f.category) },
+      { k: 'unitId', l: 'Unidad', t: 'unitg', req: true, adv: unitAdv(units.length) },
       { k: 'attachmentIds', l: 'Comprobante', t: 'files' },
-      { k: 'provider', l: 'Proveedor', adv: true }, { k: 'receipt', l: 'N° comprobante', adv: true }, { k: 'obra', l: 'Obra', adv: true },
-    ]} validate={f => !(Number(f.amount) > 0) ? 'Ingresa el monto' : null} />;
+      { k: 'date', l: 'Fecha', t: 'date', req: true, adv: true }, { k: 'time', l: 'Hora', t: 'time', adv: true },
+      { k: 'provider', l: 'Proveedor', t: 'chips', adv: true, o: f => known(same(f), 'provider') }, { k: 'receipt', l: 'N° comprobante', adv: true }, { k: 'obra', l: 'Obra', t: 'chips', adv: true, o: obras },
+      { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
+    ]} validate={f => !f.category ? 'Elige la categoría' : !(Number(f.amount) > 0) ? 'Ingresa el monto' : null} summary={when(un)}
+    warn={f => !id && past.some(x => x.date === f.date && x.category === f.category && x.amount === f.amount && x.unitId === f.unitId) ? ['Ya registraste un gasto igual ese día.'] : []}
+    onSave={(f, opId) => save('expenses', { ...f, id: f.id || opId, description: f.description?.trim() || f.category })} />;
 }
 
 // ================= DOCUMENTOS =================
@@ -226,12 +269,12 @@ export function DocList() {
     render={(r: any) => { const a = docAlerts([r])[0]; return { t: `${r.type}: ${r.name}`, s: `${un(r.unitId)}${r.number ? ' · N° ' + r.number : ''}${r.expiryDate ? ' · vence ' + fdate(r.expiryDate) : ''} · ${r.attachmentIds?.length || 0} archivo(s)`, r: a ? <Badge k={a.level}>{a.detail}</Badge> : r.expiryDate ? <Badge k="ok">Vigente</Badge> : null }; }} />;
 }
 export function DocForm({ id }: { id?: string }) {
-  return <CrudForm table="docs" id={id} title="Documento" defaults={{ type: 'SOAT', name: '' }}
+  return <CrudForm table="docs" id={id} title="Documento" done={() => 'Documento guardado'} defaults={{ type: 'SOAT', name: '' }}
     schema={[
       { k: 'unitId', l: 'Unidad', t: 'unit', req: true }, { k: 'type', l: 'Tipo', t: 'select', o: DOC_TYPES },
-      { k: 'name', l: 'Descripción', req: true, ph: 'SOAT Rímac 2027' }, { k: 'number', l: 'Número' },
-      { k: 'issueDate', l: 'Fecha de emisión', t: 'date' }, { k: 'expiryDate', l: 'Fecha de vencimiento', t: 'date', hint: 'Se avisa 30 días antes' },
-      { k: 'attachmentIds', l: 'Archivos (foto o PDF)', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea' },
+      { k: 'name', l: 'Descripción', req: true, ph: 'SOAT Rímac 2027' }, { k: 'number', l: 'Número', adv: true },
+      { k: 'issueDate', l: 'Fecha de emisión', t: 'date', adv: true }, { k: 'expiryDate', l: 'Fecha de vencimiento', t: 'date', hint: 'Se avisa 30 días antes' },
+      { k: 'attachmentIds', l: 'Archivos (foto o PDF)', t: 'files' }, { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
     ]} />;
 }
 

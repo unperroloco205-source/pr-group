@@ -20,6 +20,7 @@ Pruebas automáticas en Google Chrome real (pantalla de celular 390×844), contr
 | 13 | Convertir cotización aceptada en operación | ✅ OK |
 | 14 | Adjuntar documentos | ✅ OK |
 | 15 | Generar reportes (PDF, Excel, CSV) | ✅ OK |
+| 15b | Reporte diario y semanal: mismas cifras que Reportes, PDF y Excel | ✅ OK |
 | 16 | Agregar segunda unidad (HOWO 02) | ✅ OK |
 | 17 | Verificar separación de unidades | ✅ OK |
 | 18 | Comprobar permisos (operador limitado a HOWO 02) | ✅ OK |
@@ -50,3 +51,26 @@ Detalles comprobados:
 - Operador limitado a HOWO 02: no ve cobranzas, reportes, precios ni otras unidades.
 
 Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se verificó la dirección exacta que abre.
+
+## Sincronización, copias y permisos
+
+- `tests/unit/`: contado ↔ crédito, papelera con deuda, copias vacías, alteradas o con archivos dañados, y avisos del chofer.
+- `tests/regresion.mjs`: varios equipos contra el emulador de Firebase. Comprueba que todos los equipos, la nube y un equipo nuevo terminan con los mismos datos aunque dos editen lo mismo, uno esté sin señal o se restaure una copia vieja.
+- `tests/registro.mjs`: registro rápido y trabajo sin conexión, con dos equipos contra el emulador (G1 a G17).
+
+| Pedido | Prueba |
+|---|---|
+| Crear cliente con Internet, y viaje con él | G1, G3 |
+| Crear cliente y viaje seguidos sin conexión | G4 |
+| Crear viaje con cliente existente | G2, G4 |
+| Cerrar y volver a abrir la app | G4, G13 (borrador) |
+| Recuperar la conexión y sincronizar clientes y viajes | G4, G5, G12 |
+| Evitar duplicados | G2, G3, G4, G6, G13 |
+| Resolver conflictos | G7 a G11 |
+| No duplicar pagos | G6, G7 |
+| Registros con botones (gasto, combustible, mantenimiento, abono) y su efecto en reportes, horómetro y deudas | G15, G16 |
+| Modo rápido y detallado, obra, historial por registro | G17 |
+| Mostrar el estado real de la sincronización | G1, G4, G5, G12 |
+
+- `tests/accesos.mjs`: personas con acceso limitado (A1 a A5): entrar con enlace, registrar, poner precio, quitar el acceso y ataques directos a la nube que deben ser rechazados.
+- Falta probar en un iPhone real.

@@ -1,0 +1,52 @@
+/* Registro seguro y estado de sincronización. Usa solo las variables de color del tema: se adapta al estilo que se elija. */
+.confirm-bg { z-index: 58; }
+.confirm { outline: none; display: flex; flex-direction: column; gap: 10px; }
+.confirm h2 { margin: 0; }
+.confirm-rows { margin: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.confirm-rows > div { display: flex; gap: 14px; justify-content: space-between; align-items: baseline; padding: 9px 12px; }
+.confirm-rows > div + div { border-top: 1px solid var(--line); }
+.confirm-rows dt { color: var(--muted); font-size: 14px; flex: none; max-width: 45%; }
+.confirm-rows dd { margin: 0; text-align: right; font-weight: 650; overflow-wrap: anywhere; }
+.confirm-rows s { color: var(--muted); font-weight: 400; margin-right: 8px; }
+.confirm-warn { margin: 0; padding: 10px 12px 10px 28px; border: 1px solid var(--warn); border-radius: 14px; font-size: 14px; }
+.confirm-err { margin: 0; color: var(--bad); font-weight: 650; }
+.confirm-actions { position: sticky; bottom: 0; flex-wrap: nowrap; background: inherit; padding-top: 4px; }
+.confirm-actions .btn { min-height: 52px; }
+
+.rec-state { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 12.5px; font-weight: 650; color: var(--muted); }
+.rec-state::before { content: ''; width: 8px; height: 8px; border-radius: 99px; background: currentColor; flex: none; }
+.rec-state.ok { color: var(--ok); } .rec-state.bad { color: var(--bad); } .rec-state.wait, .rec-state.warn { color: var(--warn); }
+.item .right .rec-state { align-self: flex-end; }
+.stamp .rec-state { display: flex; margin-top: 4px; }
+
+.pend-head > b { font-size: 17px; } .pend-head p { margin: 4px 0; }
+.sheet .item { background: var(--soft); box-shadow: none; }
+.conflict { border: 1px solid var(--warn); border-radius: 14px; padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+.conflict p { margin: 0; } .conflict small, .dups small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.conflict table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.conflict th, .conflict td { text-align: left; padding: 6px 4px; vertical-align: top; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.conflict thead th { border-top: 0; } .conflict tbody th { font-weight: 400; color: var(--muted); } .conflict td { font-weight: 650; }
+
+.client-add { width: 100%; margin-top: 2px; }
+.dups { margin-top: 12px; border: 1px solid var(--warn); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.draft-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 1px solid var(--line); background: var(--soft); border-radius: 14px; padding: 10px 12px; margin-bottom: 14px; }
+.draft-bar span { flex: 1 1 180px; } .draft-bar small { display: block; color: var(--muted); }
+details.more > summary small { color: var(--muted); font-weight: 400; margin-left: auto; text-align: right; }
+.form-mode { margin: 0 0 12px; }
+.more-full > h3 { margin: 16px 0 8px; font-size: 15px; }
+.chips.mat[role=radiogroup] button { min-height: 44px; }
+.chips.mat { margin-bottom: 0; }
+.timeline small { display: block; color: var(--muted); }
+/* el aviso ocupa lo ancho y no tapa los botones: se puede tocar a través de él */
+.toast { width: max-content; max-width: min(92vw, 420px); pointer-events: none; }
+.toast :is(button, a) { pointer-events: auto; }
+
+/* Accesos de otras personas */
+.acc-plans { display: grid; gap: 8px; }
+.acc-plans button { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); }
+.acc-plans button.on { border-color: var(--pill); box-shadow: inset 0 0 0 1px var(--pill); }
+.acc-plans small, .acc-perms small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.acc-perms { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 4px 14px; }
+.acc-plans + h3, .acc-perms + h3 { margin-top: 14px; }
+[data-testid=acc-link] + .btn { margin-top: 10px; }
+.acc-url { overflow-wrap: anywhere; user-select: all; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 12px; font-size: 13.5px; }

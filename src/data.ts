@@ -1,5 +1,6 @@
-import { db, type Base, type DataTable, type User, type Perm, TABLE_LABEL } from './db';
+import { db, type Base, type DataTable, type User, type Perm, ASK_TABLES, TABLE_LABEL, strip } from './db';
 import { scheduleSync } from './logic/syncbus';
+import { esMiembro, registra, REGISTRA } from './logic/miembro';
 
 export const uid = () =>
   (crypto as any).randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -44,15 +45,21 @@ export const ROLE_DEFAULTS: Record<string, Perm[]> = {
   operador: ['viajes', 'combustible', 'horometro', 'checklist', 'documentos', 'mantenimiento'],
 };
 
-export function can(p: Perm): boolean {
-  const u = current;
+export function can(p: Perm, u: User | null | undefined = current): boolean {
   if (!u) return false;
   if (u.role === 'admin') return true;
   return u.perms.includes(p);
 }
+/** ¿Puede registrar o cambiar en este módulo? Una persona invitada solo en los de registro; el resto lo mira. */
+export const canWrite = (p: Perm) => can(p) && (!esMiembro() || !!REGISTRA[p]);
+/** ¿Puede guardar este registro? Una persona invitada solo los suyos, mientras el administrador no los haya cambiado. */
+export function editable(t: DataTable, r?: any): boolean {
+  if (!esMiembro()) return true;
+  return !!current && registra(current.perms, t) && (!r || (r.createdBy === current.id && r.updatedBy === current.id && t !== 'clients'));
+}
+const SOLO_MIRAR = 'Tu acceso no permite cambiar esto. Pídelo al administrador.';
 /** ¿El usuario puede ver/registrar en esta unidad? */
-export function canUnit(unitId?: string): boolean {
-  const u = current;
+export function canUnit(unitId?: string, u: User | null | undefined = current): boolean {
   if (!u) return false;
   if (u.role === 'admin' || !u.unitIds?.length) return true;
   if (!unitId) return false;
@@ -60,11 +67,11 @@ export function canUnit(unitId?: string): boolean {
 }
 
 // ---------- escrituras con auditoría ----------
-function diff(a: any, b: any) {
+export function diff(a: any, b: any) {
   const out: Record<string, [unknown, unknown]> = {};
   const keys = new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
   for (const k of keys) {
-    if (['updatedAt', 'updatedBy', 'version', 'sync', 'blob'].includes(k)) continue;
+    if (['updatedAt', 'updatedBy', 'version', 'sync', 'base', 'baseHour', 'snap', 'blob', 'pinHash', 'salt', 'env'].includes(k)) continue;
     const x = a?.[k], y = b?.[k];
     if (JSON.stringify(x) !== JSON.stringify(y)) out[k] = [x, y];
   }
@@ -75,20 +82,32 @@ async function log(table: string, recordId: string, action: any, changes?: any, 
   await db.audit.add({ id: uid(), at: Date.now(), userId: current?.id, userName: current?.name, table, recordId, action, changes, label });
 }
 
-export async function save<T extends Partial<Base>>(table: DataTable, rec: T, label?: string): Promise<T & Base> {
+/**
+ * Fecha de un cambio: siempre posterior a la versión que reemplaza, aunque el reloj del equipo esté atrasado.
+ * La sincronización usa esta fecha para decidir qué cambio es el más reciente.
+ */
+export const stamp = (prev?: { updatedAt?: number }) => Math.max(Date.now(), (prev?.updatedAt || 0) + 1);
+/** Última versión compartida con la nube: permite saber si otro equipo cambió lo mismo por su lado. */
+export const baseOf = (table: DataTable, prev?: any): Pick<Base, 'base' | 'baseHour' | 'snap'> => prev?.sync === 'sincronizado'
+  ? { base: prev.updatedAt, baseHour: prev.hourmeter, snap: ASK_TABLES.has(table) ? strip(prev) : undefined }
+  : { base: prev?.base, baseHour: prev?.baseHour, snap: prev?.snap };
+
+export async function save<T extends Partial<Base>>(table: DataTable, rec: T, label?: string, opts: { /** recuperar si estaba en la papelera */ revive?: boolean } = {}): Promise<T & Base> {
   const t = (db as any)[table];
   const now = Date.now();
   const prev = rec.id ? await t.get(rec.id) : undefined;
+  if (!editable(table, prev)) throw new Error(SOLO_MIRAR);
   const full: any = {
     ...prev, ...rec,
     id: rec.id || uid(),
     createdAt: prev?.createdAt || rec.createdAt || now,
     createdBy: prev?.createdBy || current?.id,
-    updatedAt: now, updatedBy: current?.id,
-    sync: 'pendiente', deviceId: deviceId(),
+    updatedAt: stamp(prev), updatedBy: current?.id,
+    sync: 'pendiente', ...baseOf(table, prev), deviceId: deviceId(),
     version: (prev?.version || 0) + 1,
-    deletedAt: rec.deletedAt ?? prev?.deletedAt ?? null,
+    deletedAt: opts.revive ? null : rec.deletedAt ?? prev?.deletedAt ?? null,
   };
+  if (opts.revive) delete full.deletedWith;
   await t.put(full);
   await log(table, full.id, prev ? 'editar' : 'crear', prev ? diff(prev, full) : undefined, label);
   scheduleSync();
@@ -96,11 +115,17 @@ export async function save<T extends Partial<Base>>(table: DataTable, rec: T, la
 }
 
 /** Borrado lógico: va a la papelera, se puede recuperar. */
-export async function remove(table: DataTable, id: string, label?: string) {
+export async function remove(table: DataTable, id: string, label?: string, extra: Partial<Base> = {}) {
   const t = (db as any)[table];
   const prev = await t.get(id);
   if (!prev) return;
-  await t.put({ ...prev, deletedAt: Date.now(), updatedAt: Date.now(), updatedBy: current?.id, sync: 'pendiente', version: (prev.version || 0) + 1 });
+  if (esMiembro()) {
+    // solo puede quitar una foto que aún no envía; lo ya enviado es de la empresa
+    if (table !== 'attachments') throw new Error(SOLO_MIRAR);
+    if (prev.sync === 'pendiente') await t.delete(id);
+    return;
+  }
+  await t.put({ ...prev, ...extra, deletedAt: Date.now(), updatedAt: stamp(prev), updatedBy: current?.id, sync: 'pendiente', ...baseOf(table, prev), deviceId: deviceId(), version: (prev.version || 0) + 1 });
   await log(table, id, 'eliminar', undefined, label || TABLE_LABEL[table]);
   scheduleSync();
 }
@@ -109,7 +134,9 @@ export async function restore(table: DataTable, id: string) {
   const t = (db as any)[table];
   const prev = await t.get(id);
   if (!prev) return;
-  await t.put({ ...prev, deletedAt: null, updatedAt: Date.now(), updatedBy: current?.id, sync: 'pendiente', version: (prev.version || 0) + 1 });
+  if (esMiembro()) throw new Error(SOLO_MIRAR);
+  const { deletedWith: _w, ...rest } = prev;
+  await t.put({ ...rest, deletedAt: null, updatedAt: stamp(prev), updatedBy: current?.id, sync: 'pendiente', ...baseOf(table, prev), deviceId: deviceId(), version: (prev.version || 0) + 1 });
   await log(table, id, 'restaurar');
   scheduleSync();
 }
@@ -121,7 +148,7 @@ export async function getSetting<T = any>(key: string, def?: T): Promise<T> {
   return (s?.value ?? def) as T;
 }
 export async function setSetting(key: string, value: any) {
-  await db.settings.put({ key, value });
+  await db.settings.put({ key, value, at: Date.now() });
   if (key === 'company') scheduleSync();
 }
 

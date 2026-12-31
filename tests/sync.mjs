@@ -31,7 +31,7 @@ async function device(name) {
     ctx, page,
     go: async h => { await page.evaluate(h => { location.hash = '#/' + h; }, h); await page.waitForTimeout(300); },
     fill: async (id, v) => { await page.evaluate(() => document.querySelectorAll('details.more').forEach(x => { x.open = true; })); await page.locator('#f-' + id).fill(String(v)); },
-    save: async () => { await page.getByRole('button', { name: 'Guardar', exact: true }).click(); await page.waitForTimeout(400); },
+    save: async () => { await page.getByRole('button', { name: 'Guardar', exact: true }).click(); await page.locator('[data-testid=confirm-save]:enabled').click(); await page.waitForSelector('.confirm', { state: 'detached' }); await page.waitForTimeout(400); },
     text: async () => page.locator('main').innerText(),
     toast: async re => (await page.waitForSelector(`.toast >> text=${re}`, { timeout: 15000 })).innerText(),
   };

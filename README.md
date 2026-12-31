@@ -24,6 +24,10 @@ Funciona **sin Internet**: todos los datos se guardan en el propio celular o com
 | Inicio | «Te deben», vencido y por vencer; barra «Pregúntale al asistente»; botones grandes de colores; alarmas, alertas de flota, alquileres en curso y resumen del mes |
 | Diseño (v2.0) | Estilo holograma celeste con modo oscuro por defecto (botón sol/luna para modo claro); volquete HOWO en holograma con circulina girando; logo P&R GROUP INVERSIONES Y SERVICIOS S.A.C.; tipografía Montserrat |
 | Acceso | PIN con puntos que se iluminan; al acertar muestra «Código verificado · Bienvenido»; si falla, la tarjeta tiembla |
+| Rápido / Detallado | Arriba de cada formulario. Rápido muestra lo esencial con botones y valores ya usados; Detallado muestra todo. Se recuerda en cada equipo |
+| Historial de cambios | Dentro de cada registro: quién cambió qué, cuándo, antes y después |
+| Vista previa | Todo registro se revisa antes de guardar: Editar o Confirmar. El aviso dice si quedó solo en este equipo o si la nube ya lo confirmó. Lo que se deja a medias queda como borrador |
+| Estado de tus registros | Letrero del encabezado: qué falta subir, errores de cada registro, reintentar, borradores y cambios hechos en dos equipos que necesitan una decisión |
 | Repetir viaje | Botón ↻ en cada viaje, en Inicio (último viaje) y en el detalle: confirma y guarda con la fecha y hora actual; avisa si se guardó sin Internet |
 | Botón + (abajo al centro) | Registro rápido: viaje, alquiler, abono, cotización, combustible, gasto, horómetro, checklist, cliente, mantenimiento |
 | Asistente | Chat sin Internet: pregunta «¿cuántos viajes hice esta semana?», «¿quién me debe?», «¿cuánto gasté en llantas este mes?», «último viaje de la HOWO 02»… y responde con los datos guardados; toca un resultado para abrirlo |
@@ -58,6 +62,21 @@ npm run test:e2e   # 23 pruebas reales en Chrome (requiere preview corriendo)
 Tecnologías: React 19, TypeScript, Vite, Dexie.js (IndexedDB), Workbox (service worker), jsPDF, SheetJS.
 
 Cada registro tiene id único (UUID), `createdAt/updatedAt`, `version`, `deviceId`, `sync: pendiente` y borrado lógico (`deletedAt`),
-listo para una futura sincronización entre dispositivos sin duplicados (última versión gana por `updatedAt`).
+que permiten sincronizar equipos sin duplicados. El id es también el id en Firestore: reenviar un registro nunca crea otro.
+`src/logic/merge.ts` compara lo que cambió cada equipo desde la última vez que se vieron; los choques de importes o identidad quedan en la tabla `conflicts` hasta que alguien decide.
+Orden de subida: usuarios, unidades, clientes y después cada viaje junto con su deuda y su pago.
 
-Publicación: cada `push` a `main` compila y publica en la rama `gh-pages` (GitHub Pages, `.github/workflows/deploy.yml`).
+Pruebas (la app con `npm run build` y `npm run preview`; las de sincronización, además, con `npm run emulador`, que requiere Java):
+
+```bash
+npm test                 # cálculos, copias y permisos (base en memoria)
+npm run test:e2e         # recorrido completo en Chrome
+npm run test:sync        # celular y PC contra el emulador de Firebase, nunca la base real
+npm run test:regresion   # errores graves ya corregidos, con varios equipos
+npm run test:accesos     # personas con acceso limitado y lo que la nube les niega
+npm run test:registro    # cliente rápido, vista previa, sin conexión, conflictos y pagos repetidos
+```
+
+Publicación (`.github/workflows/deploy.yml`): cada `push` a `main` corre todas las pruebas y, **solo si pasan**, publica en la rama `gh-pages` (GitHub Pages) y deja una etiqueta `publicada-AAAAMMDD-HHMM-commit`. En los pull requests se prueba sin publicar.
+
+Volver a una versión anterior: en GitHub, Actions → «Verificar y publicar» → Run workflow (rama `main`) y escribir la etiqueta `publicada-…` o el commit. No cambia los datos de los equipos ni de la nube.

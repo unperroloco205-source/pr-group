@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type User } from './db';
-import { alive, can, save, session, ROLE_DEFAULTS, getSetting } from './data';
+import { canWrite, alive, can, save, session, ROLE_DEFAULTS, getSetting } from './data';
 import { hashPin, salt } from './logic/auth';
 import { Overlays, useRoute, go, useUnitFilter, useUnits, toast } from './ui/kit';
 import { activeAlerts, fireNotifications } from './logic/notify';
 import { Router } from './pages/router';
+import { Boundary } from './ui/boundary';
 import { today } from './logic/format';
 import { isDark, setTheme } from './ui/theme';
 import { COMPANY_FULL, Icon, Logo, LogoFull } from './ui/icons';
 import { QuickAdd } from './pages/home';
 import { LockPicture } from './ui/cover';
-import { SyncPanel, useSyncState } from './pages/sync';
+import { SyncPanel } from './pages/sync';
+import { OfflineIndicator } from './ui/registro';
 import { hasConfig } from './logic/sync';
+import { REGISTRA, esMiembro } from './logic/miembro';
+import { AvisoRegistros } from './pages/chofer';
+import { AccesoQuitado, Entrar } from './pages/accesos';
 
 function useSession() {
   const [u, setU] = useState(session.user);
@@ -32,6 +37,8 @@ function Setup() {
   const [pin2, setPin2] = useState('');
   const [company, setCompany] = useState(COMPANY_FULL);
   const [cloud, setCloud] = useState(false);
+  const [invited, setInvited] = useState(false);
+  if (invited) return <Entrar onBack={() => setInvited(false)} />;
   return <div className="lock" data-theme="dark">
     <div className="lock-card">
       <LogoFull />
@@ -39,6 +46,7 @@ function Setup() {
       <p>Primera configuración de este dispositivo. Los datos se guardan en este equipo y funcionan sin Internet.</p>
       {cloud ? <><SyncPanel firstTime /><button className="btn block" onClick={() => setCloud(false)}>Volver</button></> : <>
       {hasConfig() && <button className="btn block" type="button" onClick={() => setCloud(true)} data-testid="setup-cloud">Ya uso la app en otro equipo: traer mis datos</button>}
+      {hasConfig() && <button className="btn block" type="button" onClick={() => setInvited(true)} data-testid="setup-invited">Me dieron un acceso: entrar con mi cuenta</button>}
       <form onSubmit={async e => {
         e.preventDefault();
         if (pin.length < 4) return toast('El PIN debe tener al menos 4 dígitos', 'bad');
@@ -100,7 +108,7 @@ function Lock({ users }: { users: User[] }) {
             onClick={() => k === '⌫' ? setPin(pin.slice(0, -1)) : k === 'OK' ? tryPin(pin) : press(k)}>{k}</button>)}
         </div>
       </form>
-      {hasConfig() && <button type="button" className="link small lock-cloud" onClick={() => setCloud(true)} data-testid="lock-cloud">Traer mis datos de la nube (celular ↔ PC)</button>}
+      {hasConfig() && !esMiembro() && <button type="button" className="link small lock-cloud" onClick={() => setCloud(true)} data-testid="lock-cloud">Traer mis datos de la nube (celular ↔ PC)</button>}
     </div>
     {cloud && <div className="sheet-bg" onClick={e => { if (e.target === e.currentTarget) setCloud(false); }}><div className="sheet" role="dialog">
       <div className="row"><h3 className="grow">Traer mis datos de la nube</h3><button type="button" className="btn ghost small" onClick={() => setCloud(false)} aria-label="Cerrar">✕</button></div>
@@ -117,26 +125,16 @@ function Header() {
     const seen = new Set((await db.seen.toArray()).map(s => s.key));
     return (await activeAlerts()).filter(a => !seen.has('r:' + a.key)).length;
   }, [route.join('/')]);
-  const [online, setOnline] = useState(navigator.onLine);
-  const sync = useSyncState();
   const [dark, setDark] = useState(isDark());
-  useEffect(() => { const a = () => setOnline(true), b = () => setOnline(false); addEventListener('online', a); addEventListener('offline', b); return () => { removeEventListener('online', a); removeEventListener('offline', b); }; }, []);
   useEffect(() => { if (f !== 'all' && units.length && !units.find(u => u.id === f)) setF('all'); }, [units.length]);
   return <header className="top">
     <button className="brand" onClick={() => go('inicio')} aria-label="Inicio"><Logo s={34} /><span>P&R GROUP</span></button>
-    <select className="unit-filter" aria-label="Unidad" value={f} onChange={e => setF(e.target.value)} data-testid="unit-filter">
+    {!(esMiembro() && units.length < 2) && <select className="unit-filter" aria-label="Unidad" value={f} onChange={e => setF(e.target.value)} data-testid="unit-filter">
       {(session.user?.role === 'admin' || !session.user?.unitIds?.length) && <option value="all">Toda la flota</option>}
       {units.map(u => <option key={u.id} value={u.id}>{u.code}</option>)}
-    </select>
+    </select>}
     <div className="grow" />
-    {(() => {
-      const st = !online ? ['off', 'Sin Internet', 'Sin señal', 'Sin Internet: todo se guarda en el equipo y se sincroniza al volver la señal']
-        : !sync.email ? ['nosync', 'Sin sincronizar', 'Sin nube', 'Este equipo NO está conectado a la nube. Toca para conectarlo']
-        : sync.status === 'syncing' ? ['on syncing', 'Sincronizando', 'Subiendo…', 'Sincronizando con la nube']
-        : sync.status === 'error' ? ['nosync', 'Revisar nube', 'Revisar', sync.error || 'Error al sincronizar']
-        : ['on', 'Sincronizado', 'Nube ✓', 'Datos guardados en la nube'];
-      return <button type="button" className={'net ' + st[0]} data-testid="net" title={st[3]} aria-label={st[3]} onClick={() => go('nube')}><i /><span className="long">{st[1]}</span><span className="short">{st[2]}</span></button>;
-    })()}
+    <OfflineIndicator />
     <button className="bell" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} data-testid="theme" onClick={() => { setTheme(dark ? 'light' : 'dark'); setDark(!dark); }}>
       <Icon n={dark ? 'sun' : 'moon'} s={22} />
     </button>
@@ -150,6 +148,7 @@ function Header() {
 const NAV = [
   { k: 'inicio', l: 'Inicio', i: 'home' },
   { k: 'cobranzas', l: 'Cobros', i: 'money', perm: 'cobranzas' },
+  { k: 'viajes', l: 'Viajes', i: 'dump', perm: 'viajes', chofer: true },
   { k: '+', l: 'Registrar', i: 'plus' },
   { k: 'flota', l: 'Flota', i: 'truck' },
   { k: 'mas', l: 'Más', i: 'menu' },
@@ -157,7 +156,7 @@ const NAV = [
 const SECTION: Record<string, string> = {
   viajes: 'inicio', alquileres: 'inicio', cotizaciones: 'inicio', clientes: 'inicio', operaciones: 'inicio', asistente: 'inicio',
   unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
-  gastos: 'mas', nube: 'mas', reportes: 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
+  gastos: 'mas', nube: 'mas', reportes: 'mas', seguimiento: 'inicio', accesos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
 };
 
 export default function App() {
@@ -165,13 +164,15 @@ export default function App() {
   const route = useRoute();
   const [quick, setQuick] = useState(false);
   const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => u.active).sort((a, b) => (a.role === 'admin' ? 0 : 1) - (b.role === 'admin' ? 0 : 1) || a.createdAt - b.createdAt));
-  // bloqueo por inactividad (5 min)
+  // bloqueo por inactividad: 5 min; 1 hora en el celular del chofer, que solo tiene lo suyo y registra durante todo el día
   useEffect(() => {
     if (!user) return;
-    let t: any; const reset = () => { clearTimeout(t); t = setTimeout(() => session.set(null), 5 * 60 * 1000); };
+    let t: any; const reset = () => { clearTimeout(t); t = setTimeout(() => session.set(null), (esMiembro() ? 60 : 5) * 60 * 1000); };
     const ev = ['pointerdown', 'keydown']; ev.forEach(e => addEventListener(e, reset)); reset();
     return () => { clearTimeout(t); ev.forEach(e => removeEventListener(e, reset)); };
   }, [user?.id]);
+  // los avisos en segundo plano muestran solo lo que puede ver el último usuario que entró en este equipo
+  useEffect(() => { if (user) db.settings.put({ key: 'notifUser', value: user.id }); }, [user?.id]);
   // alarmas locales: revisa al abrir y cada 15 min mientras la app está abierta
   useEffect(() => {
     if (!user) return;
@@ -187,27 +188,33 @@ export default function App() {
   // nombre oficial de la empresa (antes solo «P&R GROUP»)
   useEffect(() => {
     if (!user || user.role !== 'admin') return;
-    getSetting<any>('company', null).then(c => { if (c && (!c.name || c.name.trim().toUpperCase() === 'P&R GROUP')) db.settings.put({ key: 'company', value: { ...c, name: COMPANY_FULL } }); });
+    getSetting<any>('company', null).then(c => { if (c && (!c.name || c.name.trim().toUpperCase() === 'P&R GROUP')) db.settings.put({ key: 'company', value: { ...c, name: COMPANY_FULL }, at: Date.now() }); });
   }, [user?.id]);
   // recordatorio de copia de seguridad
   useEffect(() => {
     if (!user || user.role !== 'admin') return;
     getSetting<number>('lastBackup', 0).then(t => { if (Date.now() - t > 7 * 86400000 && t) toast('Hace más de 7 días que no exportas una copia de seguridad', 'warn'); });
   }, [user?.id]);
+  const quitado = useLiveQuery(async () => !!(await db.settings.get('accesoQuitado'))?.value && esMiembro(), []);
   if (!users) return null;
+  if (quitado) return <><AccesoQuitado /><Overlays /></>;
+  if (route[0] === 'entrar') return <><Entrar inv={route[1] && route[2] ? { empresa: route[1], acceso: route[2] } : undefined} /><Overlays /></>;
+  if (esMiembro() && !users.length) return <><Entrar /><Overlays /></>; // se cerró la app antes de crear su PIN
   if (!users.length) return <><Setup /><Overlays /></>;
   if (!user) return <><Lock users={users} /><Overlays /></>;
-  const sec = SECTION[route[0]] || route[0];
+  const soloMira = esMiembro() && !Object.keys(REGISTRA).some(p => canWrite(p as any));
+  const sec = route[0] === 'viajes' && esMiembro() && !can('cobranzas') ? 'viajes' : SECTION[route[0]] || route[0];
   return <div className="app">
     <Header />
-    <main key={route[0]}><Router route={route} /></main>
+    <main key={route[0]}><Boundary resetKey={route.join('/')}><Router route={route} /></Boundary></main>
     <nav className="bottom">
-      {NAV.filter(n => !n.perm || can(n.perm as any)).map(n => n.k === '+'
+      {NAV.filter(n => !n.chofer || (esMiembro() && !can('cobranzas'))).filter(n => n.k === '+' ? !soloMira : !n.perm || can(n.perm as any)).map(n => n.k === '+'
         ? <button key="+" className="fab" aria-label="Registrar" data-testid="fab" onClick={() => setQuick(true)}><span><Icon n="plus" s={30} /></span></button>
         : <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}><Icon n={n.i} s={24} /><span>{n.l}</span></button>)}
     </nav>
     {quick && <QuickAdd onClose={() => setQuick(false)} />}
     <Overlays />
+    {!esMiembro() && can('viajes') && <AvisoRegistros />}
     <span hidden data-today={today()} />
   </div>;
 }

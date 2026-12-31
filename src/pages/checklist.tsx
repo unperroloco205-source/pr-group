@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { db, type CheckState } from '../db';
-import { save } from '../data';
-import { Attachments, Badge, F, Page, UnitSelect, back, go, toast, useForm, useUnitName } from '../ui/kit';
-import { CrudForm } from './crud';
+import { canWrite, editable, save } from '../data';
+import { Attachments, Badge, F, Page, UnitSelect, back, go, useForm, useUnitName } from '../ui/kit';
+import { confirmSave, type PreviewRow } from '../ui/registro';
+import { CrudForm, useDraft } from './crud';
 import { SimpleList } from './fleet';
 import { fdt, nowTime, num, today } from '../logic/format';
-import { logHourmeter } from '../logic/ops';
+import { syncReading } from '../logic/ops';
 
 export const CHECK_ITEMS: [string, string][] = [
   ['neumaticos', 'Neumáticos'], ['frenos', 'Frenos'], ['luces', 'Luces'], ['aceite', 'Aceite de motor'], ['refrigerante', 'Refrigerante'],
@@ -29,24 +30,37 @@ export function ChecklistForm({ id }: { id?: string }) {
   const { f, set, setF, txt, numb } = useForm<any>({ date: today(), time: nowTime(), unitId: '', inspector: '', hourmeter: '', items: init, notes: '' });
   const [ready, setReady] = useState(!id);
   useEffect(() => { if (id) db.checklists.get(id).then(r => { if (r) setF({ ...r, items: { ...init, ...r.items } }); setReady(true); }); }, [id]);
+  const d = useDraft(id ? null : 'checklist/nuevo', 'Inspección', f, setF);
   if (!ready) return null;
   const setItem = (k: string, patch: any) => set('items', { ...f.items, [k]: { ...f.items[k], ...patch } });
   return <Page title="Inspección rápida">
-    <form className="card form" onSubmit={async e => {
+    <form className="card form" onInput={d.touch} onClick={e => { if ((e.target as Element).closest('.seg')) d.touch(); }} onSubmit={async e => {
       e.preventDefault();
-      const c = await save('checklists', f);
-      if (f.hourmeter) await logHourmeter(f.unitId, f.date, Number(f.hourmeter), 'checklist');
+      const items = CHECK_ITEMS.filter(([k]) => f.items[k].state !== 'correcto');
+      const bad = items.filter(([k]) => f.items[k].state === 'defectuoso').length;
+      const r = await confirmSave({
+        title: 'Inspección', done: bad && !id ? `Inspección guardada con ${bad} incidencia(s)` : 'Inspección guardada', note: bad && !id ? `Se creará una incidencia por cada punto defectuoso (${bad}).` : undefined,
+        rows: [['Unidad', (await db.units.get(f.unitId))?.code || '—'], ['Fecha y hora', fdt(f.date, f.time)], ...(f.inspector ? [['Inspector', f.inspector] as PreviewRow] : []), ...(f.hourmeter ? [['Horómetro', num(f.hourmeter)] as PreviewRow] : []),
+          ['Puntos correctos', `${CHECK_ITEMS.length - items.length} de ${CHECK_ITEMS.length}`], ...items.map(([k, l]) => [l, (f.items[k].state === 'defectuoso' ? 'Defectuoso' : 'Observación') + (f.items[k].note ? ': ' + f.items[k].note : '')] as PreviewRow)],
+        run: () => db.transaction('rw', [db.checklists, db.incidents, db.hourlogs, db.units, db.audit], async () => {
+      if (!id && await db.checklists.get(d.opId)) return; // esta inspección ya se había guardado
+      const prev = id ? await db.checklists.get(id) : undefined;
+      const c = await save('checklists', id ? f : { ...f, id: d.opId });
+      await syncReading('checklists', c, prev);
       // crea incidencias automáticas para ítems defectuosos (solo la primera vez)
       if (!id) {
-        let n = 0;
         for (const [k, l] of CHECK_ITEMS) {
           const it = f.items[k];
-          if (it.state === 'defectuoso') { n++; await save('incidents', { unitId: f.unitId, date: f.date, time: f.time, title: `${l} defectuoso`, description: it.note, severity: 'alta', status: 'abierta', checklistId: c.id, photoIds: it.photoIds } as any); }
+          if (it.state === 'defectuoso') { await save('incidents', { unitId: f.unitId, date: f.date, time: f.time, title: `${l} defectuoso`, description: it.note, severity: 'alta', status: 'abierta', checklistId: c.id, photoIds: it.photoIds } as any); }
         }
-        if (n) toast(`${n} incidencia(s) creada(s) por ítems defectuosos`, 'warn'); else toast('Checklist guardado');
-      } else toast('Checklist guardado');
+      }
+        }),
+      });
+      if (!r) return;
+      await d.done();
       back();
     }}>
+      {d.bar}
       <div className="grid">
         <F label="Fecha"><input type="date" {...txt('date')} required /></F>
         <F label="Hora"><input type="time" {...txt('time')} /></F>
@@ -63,7 +77,7 @@ export function ChecklistForm({ id }: { id?: string }) {
         </>}
       </div>)}</div>
       <F label="Observaciones generales" wide><textarea rows={2} {...txt('notes')} /></F>
-      <div className="row end sticky-actions"><button type="button" className="btn ghost" onClick={back}>Cancelar</button><button className="btn primary">Guardar inspección</button></div>
+      <div className="row end sticky-actions"><button type="button" className="btn ghost" onClick={back}>Cancelar</button>{editable('checklists', id ? f : undefined) && <button className="btn primary">Guardar inspección</button>}</div>
     </form>
   </Page>;
 }
@@ -75,16 +89,16 @@ export function IncidentList() {
 }
 
 export function IncidentForm({ id }: { id?: string }) {
-  return <CrudForm table="incidents" id={id} title="Incidencia" defaults={{ date: today(), time: nowTime(), severity: 'media', status: 'abierta' }}
+  return <CrudForm table="incidents" id={id} title="Incidencia" done={() => 'Incidencia guardada'} defaults={{ date: today(), time: nowTime(), severity: 'media', status: 'abierta' }}
     schema={[
       { k: 'date', l: 'Fecha', t: 'date', req: true }, { k: 'time', l: 'Hora', t: 'time' }, { k: 'unitId', l: 'Unidad', t: 'unit', req: true },
-      { k: 'title', l: 'Problema', req: true, wide: true }, { k: 'description', l: 'Descripción', t: 'textarea' },
+      { k: 'title', l: 'Problema', req: true, wide: true }, { k: 'description', l: 'Descripción', t: 'textarea', adv: true },
       { k: 'severity', l: 'Prioridad', t: 'select', o: ['baja', 'media', 'alta'] },
       { k: 'status', l: 'Estado', t: 'select', o: [['abierta', 'Abierta'], ['en_mantenimiento', 'En mantenimiento'], ['cerrada', 'Cerrada']] },
       { k: 'photoIds', l: 'Fotografías', t: 'files' },
     ]}
     extra={f => f.id && <div className="row">
       {f.maintenanceId ? <button type="button" className="btn" onClick={() => go('mantenimiento/' + f.maintenanceId)}>Ver orden de mantenimiento</button>
-        : <button type="button" className="btn primary" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify({ unitId: f.unitId, kind: 'correctivo', status: 'programado', description: f.title, incidentId: f.id })); go('mantenimiento/nuevo/incidencia'); }}>Crear orden de mantenimiento</button>}
+        : canWrite('mantenimiento') && <button type="button" className="btn primary" onClick={() => { sessionStorage.setItem('prefill', JSON.stringify({ unitId: f.unitId, kind: 'correctivo', status: 'programado', description: f.title, incidentId: f.id })); go('mantenimiento/nuevo/incidencia'); }}>Crear orden de mantenimiento</button>}
     </div>} />;
 }

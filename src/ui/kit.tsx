@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, type Unit, type Client } from '../db';
-import { addFiles, alive, canUnit, remove, save, session } from '../data';
+import { addFiles, alive, canUnit, remove, session } from '../data';
 import { waLink } from '../logic/whatsapp';
+import { Icon } from './icons';
+import { QuickClientForm } from './QuickClientForm';
+import { SaveConfirmation } from './registro';
 
 // ---------- router por hash ----------
 export function useRoute(): string[] {
@@ -36,23 +39,22 @@ export function useClients(): Client[] {
 }
 
 // ---------- toast y diálogos ----------
-let toastFn: (m: string, kind?: string) => void = () => {};
-export const toast = (m: string, kind = 'ok') => toastFn(m, kind);
-/** Confirmación de guardado: los datos siempre quedan en el celular, con o sin Internet. */
-export const savedMsg = (what = 'Guardado') => navigator.onLine ? `${what} ✓` : `${what} ✓ sin Internet: quedó guardado en este celular`;
+let toastFn: (m: ReactNode, kind?: string, ms?: number) => void = () => {};
+export const toast = (m: ReactNode, kind = 'ok', ms?: number) => toastFn(m, kind, ms);
 let askFn: (m: string, ok?: string) => Promise<boolean> = async () => false;
 export const ask = (m: string, ok = 'Aceptar') => askFn(m, ok);
 
 export function Overlays() {
-  const [t, setT] = useState<{ m: string; k: string } | null>(null);
+  const [t, setT] = useState<{ m: ReactNode; k: string } | null>(null);
   const [q, setQ] = useState<{ m: string; ok: string; res: (b: boolean) => void } | null>(null);
   useEffect(() => {
     let timer: any;
-    toastFn = (m, k = 'ok') => { setT({ m, k }); clearTimeout(timer); timer = setTimeout(() => setT(null), 3200); };
+    toastFn = (m, k = 'ok', ms = 3200) => { setT({ m, k }); clearTimeout(timer); timer = setTimeout(() => setT(null), ms); };
     askFn = (m, ok = 'Aceptar') => new Promise(res => setQ({ m, ok, res }));
   }, []);
   return <>
     {t && <div className={'toast ' + t.k} role="status" onClick={() => setT(null)}>{t.m}</div>}
+    <SaveConfirmation />
     {q && <div className="sheet-bg" onClick={() => { q.res(false); setQ(null); }}>
       <div className="sheet small" onClick={e => e.stopPropagation()} role="dialog">
         <p style={{ whiteSpace: 'pre-line' }}>{q.m}</p>
@@ -70,7 +72,7 @@ export function Overlays() {
 const PAGE_PHOTO: Record<string, string> = { Viajes: 'viajes', Alquileres: 'alquileres', Mantenimiento: 'taller', Flota: 'flota' };
 export function Page({ title, children, actions, backTo, photo = PAGE_PHOTO[title] }: { title: string; children: ReactNode; actions?: ReactNode; backTo?: string | boolean; photo?: string }) {
   return <section className="page">
-    <div className={'page-head' + (photo ? ' photo' : '')}>
+    <div className={'page-head' + (photo ? ' photo' : ' band')}>
       {photo && <img src={import.meta.env.BASE_URL + `foto-${photo}.webp`} alt="" />}
       {backTo !== false && <button className="icon-btn" aria-label="Volver" onClick={() => typeof backTo === 'string' ? go(backTo) : back()}>‹</button>}
       <h1>{title}</h1>
@@ -90,7 +92,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   </div>;
 }
 
-export const Empty = ({ children }: { children: ReactNode }) => <div className="empty">{children}</div>;
+export const Empty = ({ children }: { children: ReactNode }) => <div className="empty"><Icon n="doc" s={30} /><p>{children}</p></div>;
 export const Badge = ({ k, children }: { k?: string; children: ReactNode }) => <span className={'badge ' + (k || '')}>{children}</span>;
 
 // ---------- formularios ----------
@@ -105,7 +107,14 @@ export function useForm<T extends Record<string, any>>(init: T) {
   return { f, setF, set, txt, numb };
 }
 
-export function F({ label, children, hint, wide }: { label: string; children: ReactNode; hint?: string; wide?: boolean }) {
+/**
+ * Campo con su nombre arriba. `forId` se usa cuando dentro hay botones: un <label> que envuelve botones los
+ * activa al tocar el nombre o la ayuda, y cambiaría el valor. Con forId el nombre solo enfoca ese control.
+ */
+export function F({ label, children, hint, wide, forId, group }: { label: string; children: ReactNode; hint?: string; wide?: boolean; forId?: string; /** grupo de opciones sin un control principal */ group?: boolean }) {
+  const id = useId();
+  if (group) return <div className={'field' + (wide ? ' wide' : '')} role="group" aria-labelledby={id}><span id={id}>{label}</span>{children}{hint && <small>{hint}</small>}</div>;
+  if (forId) return <div className={'field' + (wide ? ' wide' : '')}><span><label htmlFor={forId}>{label}</label></span>{children}{hint && <small>{hint}</small>}</div>;
   return <label className={'field' + (wide ? ' wide' : '')}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
@@ -122,43 +131,19 @@ export function UnitSelect({ value, onChange, allowGeneral, required = true }: {
 export function ClientSelect({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
   const clients = useClients();
   const [adding, setAdding] = useState(false);
+  // los clientes de los últimos viajes, a un toque; el elegido siempre se ve
+  const recent = useLiveQuery(async () => [...new Set((await db.trips.toArray()).filter(t => !t.deletedAt && canUnit(t.unitId)).sort((a, b) => b.createdAt - a.createdAt).map(t => t.clientId))].slice(0, 5)) || [];
+  const chips = [...(value && !recent.includes(value) ? [value] : []), ...recent].map(id => clients.find(c => c.id === id)).filter(c => !!c);
   return <>
-    <div className="row nowrap">
-      <select className="grow" value={value || ''} onChange={e => e.target.value === '__new' ? setAdding(true) : onChange(e.target.value)} name="clientId" id="f-clientId" required>
-        <option value="">{clients.length ? 'Elegir cliente…' : 'Aún no hay clientes: toca + Nuevo'}</option>
-        {clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.ruc ? ' · ' + c.ruc : ''}</option>)}
-        <option value="__new">+ Agregar cliente nuevo…</option>
-      </select>
-      <button type="button" className="btn small" onClick={() => setAdding(true)} data-testid="new-client">+ Nuevo</button>
-    </div>
-    {adding && <QuickClient onClose={() => setAdding(false)} onSaved={id => { onChange(id); setAdding(false); }} />}
+    {chips.length > 0 && <div className="chips mat client-chips" role="group" aria-label="Clientes recientes">{chips.map(c => <button type="button" key={c.id} aria-pressed={c.id === value} className={c.id === value ? 'on' : ''} data-testid="client-chip" onClick={() => onChange(c.id)}>{c.name}</button>)}</div>}
+    <div className={chips.length ? 'client-row' : ''}><select value={value || ''} onChange={e => e.target.value === '__new' ? setAdding(true) : onChange(e.target.value)} name="clientId" id="f-clientId" required>
+      <option value="">{clients.length ? chips.length ? 'Ver todos los clientes…' : 'Elegir cliente…' : 'Aún no hay clientes: añade el primero'}</option>
+      <option value="__new">+ AÑADIR CLIENTE NUEVO</option>
+      {clients.map(c => <option key={c.id} value={c.id}>{c.name}{c.ruc ? ' · ' + c.ruc : ''}</option>)}
+    </select>
+    <button type="button" className="btn small client-add" onClick={() => setAdding(true)} data-testid="new-client">+ AÑADIR CLIENTE NUEVO</button></div>
+    {adding && <QuickClientForm onClose={() => setAdding(false)} onSaved={id => { onChange(id); setAdding(false); }} />}
   </>;
-}
-
-/** Alta rápida de cliente sin salir del formulario. */
-export function QuickClient({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
-  const [f, setF] = useState({ name: '', ruc: '', whatsapp: '', creditDays: '0' });
-  const set = (k: string, v: string) => setF(p => ({ ...p, [k]: v }));
-  return <div className="sheet-bg" onClick={onClose}>
-    <div className="sheet" role="dialog" aria-label="Nuevo cliente" onClick={e => e.stopPropagation()}>
-      <div className="row"><h2>Nuevo cliente</h2><div className="grow" /><button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose}>✕</button></div>
-      <div className="grid">
-        <F label="Nombre o razón social *" wide><input id="qc-name" value={f.name} onChange={e => set('name', e.target.value)} autoFocus /></F>
-        <F label="RUC / DNI"><input id="qc-ruc" inputMode="numeric" value={f.ruc} onChange={e => set('ruc', e.target.value.replace(/\D/g, ''))} maxLength={11} /></F>
-        <F label="WhatsApp"><input id="qc-wa" type="tel" inputMode="tel" placeholder="9XXXXXXXX" value={f.whatsapp} onChange={e => set('whatsapp', e.target.value)} /></F>
-        <F label="Días de crédito"><input id="qc-credit" type="number" inputMode="numeric" value={f.creditDays} onChange={e => set('creditDays', e.target.value)} /></F>
-      </div>
-      <div className="row end">
-        <button type="button" className="btn ghost" onClick={onClose}>Cancelar</button>
-        <button type="button" className="btn primary" data-testid="qc-save" onClick={async () => {
-          if (!f.name.trim()) return toast('Escribe el nombre del cliente', 'bad');
-          if (f.ruc && !/^\d{8}$|^\d{11}$/.test(f.ruc)) return toast('El RUC tiene 11 dígitos (DNI 8)', 'bad');
-          const c = await save('clients', { name: f.name.trim(), ruc: f.ruc, whatsapp: f.whatsapp, creditDays: Number(f.creditDays) || 0 } as any);
-          toast('Cliente agregado'); onSaved(c.id);
-        }}>Guardar cliente</button>
-      </div>
-    </div>
-  </div>;
 }
 
 export function useUnitName() {
@@ -172,7 +157,7 @@ export function useClientName() {
 
 // ---------- adjuntos ----------
 export function Attachments({ ids, onChange, ownerType, label = 'Adjuntos', readOnly }: { ids?: string[]; onChange?: (ids: string[]) => void; ownerType?: string; label?: string; readOnly?: boolean }) {
-  const list = useLiveQuery(async () => (await db.attachments.bulkGet(ids || [])).filter(a => a && !a.deletedAt), [JSON.stringify(ids || [])]) || [];
+  const list = useLiveQuery(async () => (await db.attachments.bulkGet(ids || [])).filter(a => a?.blob && !a.deletedAt), [JSON.stringify(ids || [])]) || [];
   const [busy, setBusy] = useState(false);
   const urls = useMemo(() => list.map(a => a!.mime.startsWith('image/') ? URL.createObjectURL(a!.blob) : ''), [list]);
   useEffect(() => () => urls.forEach(u => u && URL.revokeObjectURL(u)), [urls]);
@@ -207,8 +192,8 @@ export function Search({ value, onChange, placeholder = 'Buscar…' }: { value: 
  * Botón de WhatsApp como enlace real (<a href>): en iPhone, sobre todo con la app instalada,
  * un clic simulado por código no abre WhatsApp; un enlace que la persona toca sí.
  */
-export function WaButton({ number, text, label = 'WhatsApp', onSent, className = 'btn wa' }: { number?: string; text: string; label?: string; onSent?: () => void; className?: string }) {
-  return <a className={className} href={waLink(number, text)} target="_blank" rel="noopener noreferrer" data-testid="wa-link"
+export function WaButton({ number, text, label = 'WhatsApp', ariaLabel, onSent, className = 'btn wa' }: { number?: string; text: string; label?: string; /** cuando el botón es solo el ícono */ ariaLabel?: string; onSent?: () => void; className?: string }) {
+  return <a className={className} href={waLink(number, text)} target="_blank" rel="noopener noreferrer" data-testid="wa-link" aria-label={ariaLabel}
     onClick={() => { if (!number) toast('Sin número guardado: elige el contacto en WhatsApp', 'warn'); onSent?.(); }}>
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7a11.5 11.5 0 0 1-4.6-4.1c-.3-.5-1-1.5-1-2.8s.7-2 1-2.3c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.7-.1l.9-1c.2-.3.4-.2.7-.1l2 1c.3.1.5.2.5.3.1.2.1.7-.1 1.3Z"/></svg>
     {label}

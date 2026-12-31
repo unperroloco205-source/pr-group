@@ -12,6 +12,14 @@ export interface Base {
   sync?: 'pendiente' | 'sincronizado';
   deviceId?: string;
   version?: number;
+  /** solo en este equipo: fecha de la versión que ya estaba en la nube cuando se empezó a editar aquí */
+  base?: number;
+  /** solo en este equipo: horómetro que tenía esa versión (unidades) */
+  baseHour?: number;
+  /** solo en este equipo: contenido de esa versión, para saber qué cambió cada equipo si los dos editaron lo mismo */
+  snap?: Record<string, any>;
+  /** id del viaje o alquiler con el que se eliminó: al recuperarlo, vuelve junto con él */
+  deletedWith?: string;
 }
 
 export type Role = 'admin' | 'socio' | 'operador';
@@ -29,6 +37,8 @@ export interface User extends Base {
   unitIds: string[];
   perms: Perm[];
   active: boolean;
+  /** persona invitada: entra desde su propio equipo, no con un PIN en este */
+  acceso?: boolean;
 }
 
 export interface Unit extends Base {
@@ -38,6 +48,7 @@ export interface Unit extends Base {
 }
 
 export interface Client extends Base {
+  kind?: 'persona' | 'empresa'; obra?: string;
   name: string; ruc?: string; whatsapp?: string; phone?: string; email?: string;
   address?: string; contact?: string; creditDays?: number; notes?: string;
 }
@@ -99,11 +110,11 @@ export interface MaintPlan extends Base {
   lastHourmeter?: number; lastDate?: string; warnHours?: number; active: boolean;
 }
 
-export interface HourLog extends Base { unitId: string; date: string; time?: string; value: number; source?: string; note?: string }
+export interface HourLog extends Base { unitId: string; date: string; time?: string; value: number; source?: string; note?: string; /** horómetro de la unidad antes de esta lectura, si la hizo subir */ before?: number }
 
 export interface Expense extends Base {
   unitId: string; /** 'general' = gasto general de empresa */ date: string; time?: string; category: string;
-  description: string; amount: number; provider?: string; receipt?: string; obra?: string; attachmentIds?: string[];
+  description: string; amount: number; provider?: string; receipt?: string; obra?: string; attachmentIds?: string[]; notes?: string;
 }
 
 export interface Doc extends Base {
@@ -124,8 +135,21 @@ export interface Incident extends Base {
   status: 'abierta' | 'en_mantenimiento' | 'cerrada'; checklistId?: string; maintenanceId?: string; photoIds?: string[];
 }
 
+/** Cambio que la sincronización no quiso decidir sola: lo resuelve una persona. Se sincroniza para verlo en cualquier equipo. */
+export interface Conflict extends Base {
+  kind: 'edicion' | 'pago'; status: 'abierto' | 'resuelto'; choice?: string;
+  /** viaje, alquiler, deuda o cliente al que pertenece */
+  group: string; clientId?: string; unitId?: string;
+  /** quedó vigente `cloud`; `mine` es la versión del otro equipo, guardada sin perder nada */
+  items: { t: DataTable; id: string; mine: any; cloud: any; keys: string[] }[];
+}
+/** Formulario a medio llenar. Solo en este equipo. */
+export interface Draft { key: string; at: number; userId?: string; opId: string; title: string; path: string; data: any }
+/** Por qué un registro no pudo subir. Solo en este equipo. */
+export interface SyncErr { key: string; at: number; msg: string }
+
 export interface Audit { id: string; at: number; userId?: string; userName?: string; table: string; recordId: string; action: 'crear' | 'editar' | 'eliminar' | 'restaurar' | 'importar'; changes?: Record<string, [unknown, unknown]>; label?: string }
-export interface Setting { key: string; value: any }
+export interface Setting { key: string; value: any; /** momento del cambio (para sincronizar) */ at?: number }
 export interface Seen { key: string; at: number }
 
 export class PRDB extends Dexie {
@@ -149,6 +173,9 @@ export class PRDB extends Dexie {
   audit!: Table<Audit, string>;
   settings!: Table<Setting, string>;
   seen!: Table<Seen, string>;
+  conflicts!: Table<Conflict, string>;
+  drafts!: Table<Draft, string>;
+  syncerr!: Table<SyncErr, string>;
 
   constructor() {
     super('prgroup');
@@ -175,6 +202,8 @@ export class PRDB extends Dexie {
       settings: 'key',
       seen: 'key',
     });
+    // solo agrega tablas: no cambia ni recorre los registros que ya existen
+    this.version(2).stores({ conflicts: `${b}, group, status`, drafts: 'key, at', syncerr: 'key' });
   }
 }
 
@@ -183,13 +212,19 @@ export const db = new PRDB();
 /** Tablas de negocio (sincronizables, con papelera y auditoría). */
 export const DATA_TABLES = [
   'users', 'units', 'clients', 'trips', 'rentals', 'receivables', 'payments', 'quotes', 'fuel',
-  'maintenance', 'plans', 'hourlogs', 'expenses', 'docs', 'attachments', 'checklists', 'incidents',
+  'maintenance', 'plans', 'hourlogs', 'expenses', 'docs', 'attachments', 'checklists', 'incidents', 'conflicts',
 ] as const;
 export type DataTable = typeof DATA_TABLES[number];
+
+/** Tablas con dinero o identidad de clientes: si dos equipos cambian el mismo dato, se pregunta en vez de pisar. */
+export const ASK_TABLES = new Set<string>(['clients', 'trips', 'rentals', 'receivables', 'payments', 'quotes', 'fuel', 'maintenance', 'expenses']);
+/** Campos que solo valen en este equipo: nunca suben a la nube ni cuentan como un cambio. */
+export const LOCAL_KEYS = ['sync', 'blob', 'base', 'baseHour', 'snap'];
+export const strip = (row: any): any => { const out = { ...row }; for (const k of LOCAL_KEYS) delete out[k]; return out; };
 
 export const TABLE_LABEL: Record<string, string> = {
   users: 'Usuario', units: 'Unidad', clients: 'Cliente', trips: 'Viaje', rentals: 'Alquiler',
   receivables: 'Cuenta por cobrar', payments: 'Abono', quotes: 'Cotización', fuel: 'Combustible',
   maintenance: 'Mantenimiento', plans: 'Plan preventivo', hourlogs: 'Horómetro', expenses: 'Gasto',
-  docs: 'Documento', attachments: 'Archivo', checklists: 'Checklist', incidents: 'Incidencia',
+  docs: 'Documento', attachments: 'Archivo', checklists: 'Checklist', incidents: 'Incidencia', conflicts: 'Cambio por revisar',
 };

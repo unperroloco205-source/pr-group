@@ -1,11 +1,57 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Cada cuenta de empresa solo puede leer y escribir sus propios datos.
-    match /empresas/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-      match /{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == uid;
+    function hayUsuario() { return request.auth != null; }
+
+    // A qué empresa y a qué acceso pertenece cada persona invitada. Solo sirve para volver a entrar en otro equipo:
+    // no da ningún permiso, eso lo decide siempre el acceso que creó la empresa.
+    match /usuarios/{uid} {
+      allow get: if hayUsuario() && request.auth.uid == uid;
+      allow create, update: if hayUsuario() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['empresa', 'acceso'])
+        && request.resource.data.empresa is string && request.resource.data.acceso is string;
+    }
+
+    match /empresas/{empresa} {
+      function esDueno() { return hayUsuario() && request.auth.uid == empresa; }
+      function acceso(a) { return get(/databases/$(database)/documents/empresas/$(empresa)/accesos/$(a)).data; }
+      // la persona de ese acceso, mientras el dueño no se lo quite
+      function entra(a) { return hayUsuario() && acceso(a).uid == request.auth.uid && acceso(a).activo == true; }
+      function registra(p, t) {
+        return (t in ['trips', 'clients'] && 'viajes' in p) || (t == 'fuel' && 'combustible' in p) || (t == 'hourlogs' && 'horometro' in p)
+          || (t in ['checklists', 'incidents'] && 'checklist' in p) || (t == 'maintenance' && 'mantenimiento' in p)
+          || (t == 'attachments' && p.hasAny(['combustible', 'checklist', 'mantenimiento']));
+      }
+
+      // La cuenta de la empresa lee y escribe todo lo suyo, y nada de otras empresas.
+      allow read, write: if esDueno();
+      match /{document=**} { allow read, write: if esDueno(); }
+
+      // Las personas invitadas NUNCA leen ni escriben los registros de la empresa: solo su propia carpeta de acceso.
+      match /accesos/{a} {
+        allow get: if hayUsuario() && (resource.data.uid == null || resource.data.uid == request.auth.uid);
+        // usar la invitación: una sola vez, antes de que venza, y sin poder cambiar sus permisos
+        allow update: if hayUsuario() && resource.data.uid == null && resource.data.activo == true && resource.data.vence > request.time
+          && request.resource.data.uid == request.auth.uid && request.resource.data.entro == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'entro']);
+
+        // lo que la empresa le muestra (ya sin lo que no le toca ver)
+        match /bandeja/{id} { allow read: if entra(a); }
+        // lo que registra: se lo entrega a la empresa, que lo revisa y lo pasa a sus registros
+        match /envios/{id} {
+          allow create, update: if entra(a) && request.resource.data.keys().hasOnly(['t', 'j', 'u', 'srv', 'parts'])
+            && request.resource.data.srv == request.time && request.resource.data.j is string && request.resource.data.j.size() <= 100000
+            && registra(acceso(a).perms, request.resource.data.t);
+        }
+        match /archivos/{id} {
+          allow create, update: if entra(a) && registra(acceso(a).perms, 'attachments') && request.resource.data.keys().hasOnly(['d'])
+            && request.resource.data.d is string && request.resource.data.d.size() <= 750000;
+        }
+      }
+      // el contenido de un archivo, solo si la empresa puso ese archivo en su bandeja
+      match /attachment_parts/{parte} {
+        function mia() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data; }
+        allow get: if hayUsuario() && mia().empresa == empresa && entra(mia().acceso)
+          && get(/databases/$(database)/documents/empresas/$(empresa)/accesos/$(mia().acceso)/bandeja/$(parte.split('_')[0])).data.t == 'attachments';
       }
     }
   }

@@ -6,7 +6,7 @@ import { db } from '../db';
 import { alive, can, canUnit } from '../data';
 import { addDays, fdate, fdt, money, num, round2, today, MONTHS, parseDate } from './format';
 import { info, STATUS_LABEL } from './receivables';
-import { docAlerts, fuelStats, maintAlerts, quoteStatus, MODE_LABEL } from './ops';
+import { docAlerts, fuelAverage, fuelStats, maintAlerts, quoteStatus, MODE_LABEL } from './ops';
 
 export interface AItem { title: string; sub?: string; right?: string; href?: string }
 export interface Answer { text: string; items?: AItem[]; more?: number }
@@ -190,9 +190,9 @@ export async function ask(question: string, now = today()): Promise<Answer> {
     const stats = fuelStats(d.fuel.filter(fU));
     const fs = stats.filter(x => inR(x.date, p)).sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
     const gal = round2(fs.reduce((s, x) => s + x.gallons, 0)), tot = round2(fs.reduce((s, x) => s + (x.total || 0), 0));
-    const w = fs.filter(x => x.gph); const used = w.reduce((s, x) => s + (x.used || 0), 0), hrs = w.reduce((s, x) => s + (x.hours || 0), 0);
+    const avg = fuelAverage(fs);
     return {
-      text: fs.length ? `${p.label[0].toUpperCase() + p.label.slice(1)}${scope ? ' ' + scope : ''} cargaste ${num(gal)} galones${fin ? ` por ${money(tot)}` : ''} en ${fs.length} carga(s)${hrs ? `. Consumo promedio: ${num(used / hrs)} gal/h` : ''}.` : `No hay cargas de combustible ${p.label}${scope ? ' ' + scope : ''}.`,
+      text: fs.length ? `${p.label[0].toUpperCase() + p.label.slice(1)}${scope ? ' ' + scope : ''} cargaste ${num(gal)} galones${fin ? ` por ${money(tot)}` : ''} en ${fs.length} carga(s)${avg !== undefined ? `. Consumo promedio: ${num(avg)} gal/h` : ''}.` : `No hay cargas de combustible ${p.label}${scope ? ' ' + scope : ''}.`,
       ...list(fs.map(x => ({ title: `${num(x.gallons)} gal · ${un(x.unitId)}`, sub: `${fdt(x.date, x.time)}${x.station ? ' · ' + x.station : ''}${x.gph ? ' · ' + num(x.gph) + ' gal/h' : ''}`, right: fin ? money(x.total) : '', href: 'combustible/' + x.id }))),
     };
   }
@@ -201,7 +201,7 @@ export async function ask(question: string, now = today()): Promise<Answer> {
   if (has(q, 'utilidad', 'ganancia', 'gane', 'ganamos', 'rentab', 'ingreso', 'facture', 'vendi', 'produj', 'balance', 'resumen')) {
     const no = finance(); if (no) return no;
     const p = parsePeriod(q, now);
-    const inc = round2(d.trips.filter(t => inR(t.date, p) && fU(t) && fC(t)).reduce((s, t) => s + t.total, 0) + d.rentals.filter(r => inR(r.endDate || r.startDate, p) && fU(r) && fC(r)).reduce((s, r) => s + r.total, 0));
+    const inc = round2(d.trips.filter(t => inR(t.date, p) && fU(t) && fC(t)).reduce((s, t) => s + t.total, 0) + d.rentals.filter(r => r.status !== 'activo' && inR(r.endDate || r.startDate, p) && fU(r) && fC(r)).reduce((s, r) => s + r.total, 0));
     const cost = client ? 0 : round2(d.expenses.filter(e => inR(e.date, p) && fU(e)).reduce((s, e) => s + e.amount, 0) + d.fuel.filter(e => inR(e.date, p) && fU(e)).reduce((s, e) => s + (e.total || 0), 0) + d.maintenance.filter(e => inR(e.date, p) && fU(e) && e.status === 'realizado').reduce((s, e) => s + (e.cost || 0), 0));
     const cob = round2(d.payments.filter(x => inR(x.date, p) && fU(x) && fC(x)).reduce((s, x) => s + x.amount, 0));
     return { text: client ? `${p.label[0].toUpperCase() + p.label.slice(1)}, ${client.name} generó ${money(inc)} en viajes y alquileres, y te pagó ${money(cob)}.`
@@ -226,6 +226,7 @@ export async function ask(question: string, now = today()): Promise<Answer> {
 
   // ---- COTIZACIONES ----
   if (has(q, 'cotiz', 'presupuest')) {
+    if (!can('cotizaciones')) return { text: 'Tu usuario no tiene permiso para ver cotizaciones.' };
     const p = parsePeriod(q, now, 'todo');
     const qs = d.quotes.filter(x => inR(x.date, p) && (!client || x.clientId === client.id || norm(x.clientName).includes(norm(client.name)))).sort((a, b) => b.seq - a.seq);
     const st = (k: string) => qs.filter(x => quoteStatus(x, now) === k).length;
@@ -235,6 +236,7 @@ export async function ask(question: string, now = today()): Promise<Answer> {
 
   // ---- ALQUILERES ----
   if (has(q, 'alquil', 'renta')) {
+    if (!can('alquileres')) return { text: 'Tu usuario no tiene permiso para ver alquileres.' };
     const p = parsePeriod(q, now, has(q, 'activo', 'en curso') ? 'todo' : 'mes');
     let rs = d.rentals.filter(r => fU(r) && fC(r));
     if (has(q, 'activo', 'en curso', 'ahora')) rs = rs.filter(r => r.status === 'activo'); else rs = rs.filter(r => inR(r.startDate, p) || inR(r.endDate, p) || (r.status === 'activo' && r.startDate <= p.to));

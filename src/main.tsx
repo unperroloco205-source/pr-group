@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { Boundary } from './ui/boundary';
 import '@fontsource/montserrat/latin-400.css';
 import '@fontsource/montserrat/latin-500.css';
 import '@fontsource/montserrat/latin-600.css';
@@ -9,12 +10,17 @@ import '@fontsource/montserrat/latin-800.css';
 import '@fontsource/oswald/latin-600.css';
 import '@fontsource/oswald/latin-700.css';
 import './styles.css';
+import './registro.css';
+import './viajes.css';
+import './chofer.css';
 import { applyTheme } from './ui/theme';
+import { escucharInstalacion } from './logic/instalar';
 
 applyTheme();
+escucharInstalacion();
 import('./logic/sync').then(m => m.startSync());
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Boundary><App /></Boundary></StrictMode>);
 
 // Service worker: permite abrir la app sin Internet.
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, DATA_TABLES, TABLE_LABEL, type DataTable, type User } from '../db';
-import { ALL_PERMS, ROLE_DEFAULTS, alive, getSetting, restore, save, session, setSetting } from '../data';
-import { Badge, Empty, F, Page, ask, back, go, toast, useForm, useUnits } from '../ui/kit';
+import { ALL_PERMS, ROLE_DEFAULTS, alive, can, canUnit, getSetting, save, session, setSetting } from '../data';
+import { Badge, Empty, F, Page, Sheet, ask, back, go, toast, useForm, useUnits } from '../ui/kit';
 import { addDays, fdate, fdatetime, money, MONTHS, today } from '../logic/format';
 import { activeAlerts } from '../logic/notify';
 import { info, schedule } from '../logic/receivables';
-import { planStatus } from '../logic/ops';
-import { exportBackup, importBackup, pendingSync } from '../logic/backup';
+import { planStatus, restoreRecord } from '../logic/ops';
+import { exportBackup, importBackup, markBackup, pendingSync, readBackup, type Backup, type BackupSummary, type RestoreMode } from '../logic/backup';
+import { syncEnabled, syncNow } from '../logic/sync';
 import { hashPin, salt } from '../logic/auth';
 import { download, shareFile } from '../logic/whatsapp';
-import { DEFAULT_COMPANY, type Company } from '../logic/pdf';
+import { companyOf, type Company } from '../logic/company';
 import { buildIcs } from '../logic/ics';
 import { SyncPanel } from './sync';
+import { confirmSave, type PreviewRow } from '../ui/registro';
 
 // ================= NOTIFICACIONES =================
 export function Notifications() {
@@ -36,9 +38,9 @@ export function Notifications() {
     <div className="card soft">
       {enabled && perm === 'granted'
         ? <p>Notificaciones del celular <b>activadas</b>. Se muestran al abrir la app y, en Android con la app instalada, también en segundo plano cuando el sistema lo permite.</p>
-        : <><p>Activa las notificaciones del celular para recibir las alarmas de cobranza.</p><button className="btn primary" onClick={enable}>Activar notificaciones</button></>}
-      <p className="muted small">Para alarmas 100 % seguras sin abrir la app, usa “Al calendario” en cada deuda o exporta todas abajo: el calendario del celular avisa aunque no haya Internet.</p>
-      <button className="btn small" onClick={() => exportAllIcs()}>Exportar todas las alarmas al calendario</button>
+        : <><p>Activa las notificaciones del celular para recibir los avisos.</p><button className="btn primary" onClick={enable}>Activar notificaciones</button></>}
+      {can('cobranzas') && <><p className="muted small">Para alarmas 100 % seguras sin abrir la app, usa “Al calendario” en cada deuda o exporta todas abajo: el calendario del celular avisa aunque no haya Internet.</p>
+      <button className="btn small" onClick={() => exportAllIcs()}>Exportar todas las alarmas al calendario</button></>}
     </div>
     {!list.length && <Empty>No hay alertas activas.</Empty>}
     <div className="list">{list.map(a => <button key={a.key} className={'item' + (a.read ? ' read' : '')} onClick={async () => { await db.seen.put({ key: 'r:' + a.key, at: Date.now() }); location.hash = a.url; }}>
@@ -48,8 +50,9 @@ export function Notifications() {
 }
 
 async function exportAllIcs() {
+  if (!can('cobranzas')) return;
   const [rs, ps, cs, ex] = await Promise.all([db.receivables.toArray(), db.payments.toArray(), db.clients.toArray(), getSetting<number[]>('extraAlarms', [])]);
-  const evs = alive(rs).filter(r => info(r, ps).balance > 0).flatMap(r => {
+  const evs = alive(rs).filter(r => (!r.unitId || r.unitId === 'general' || canUnit(r.unitId)) && info(r, ps).balance > 0).flatMap(r => {
     const c = cs.find(x => x.id === r.clientId); const bal = info(r, ps).balance;
     return schedule(r, ex).filter(a => a.date >= today()).map(a => ({ uid: a.key.replace(/@/g, '-'), date: a.date, title: `Cobrar ${money(bal)} a ${c?.name || ''}`, description: `${a.label}. ${r.description}`, alarmsMinutesBefore: [0] }));
   });
@@ -64,15 +67,17 @@ export function Calendar() {
   const ev = useLiveQuery(async () => {
     const [rs, ps, cs, docs, plans, units, rentals, ex] = await Promise.all([db.receivables.toArray(), db.payments.toArray(), db.clients.toArray(), db.docs.toArray(), db.plans.toArray(), db.units.toArray(), db.rentals.toArray(), getSetting<number[]>('extraAlarms', [])]);
     const out: { date: string; t: string; k: string; url: string }[] = [];
-    for (const r of alive(rs)) {
+    // cada usuario ve solo lo que permiten su perfil y sus unidades
+    const mine = (r: { unitId?: string }) => !r.unitId || r.unitId === 'general' || canUnit(r.unitId);
+    if (can('cobranzas')) for (const r of alive(rs).filter(mine)) {
       const i = info(r, ps); const c = cs.find(x => x.id === r.clientId)?.name;
       if (i.balance <= 0) continue;
       out.push({ date: r.dueDate, t: `Vence cobro ${c}: ${money(i.balance)}`, k: i.status === 'vencida' ? 'bad' : 'warn', url: 'cobranzas/' + r.id });
       for (const a of schedule(r, ex)) if (a.offset !== 0) out.push({ date: a.date, t: `Alarma: ${c} (${a.label})`, k: 'info', url: 'cobranzas/' + r.id });
     }
-    for (const d of alive(docs)) if (d.expiryDate) out.push({ date: d.expiryDate, t: `Vence ${d.type} ${units.find(u => u.id === d.unitId)?.code || ''}`, k: 'warn', url: 'documentos/' + d.id });
-    for (const p of alive(plans)) { const s = planStatus(p, units.find(u => u.id === p.unitId)); if (s.nextD) out.push({ date: s.nextD, t: `Mantenimiento: ${p.name}`, k: 'warn', url: 'planes/' + p.id }); }
-    for (const r of alive(rentals)) if (r.endDate && r.status === 'activo') out.push({ date: r.endDate, t: `Fin de alquiler ${cs.find(x => x.id === r.clientId)?.name || ''}`, k: 'info', url: 'alquileres/' + r.id });
+    if (can('documentos')) for (const d of alive(docs).filter(mine)) if (d.expiryDate) out.push({ date: d.expiryDate, t: `Vence ${d.type} ${units.find(u => u.id === d.unitId)?.code || ''}`, k: 'warn', url: 'documentos/' + d.id });
+    if (can('mantenimiento')) for (const p of alive(plans).filter(mine)) { const s = planStatus(p, units.find(u => u.id === p.unitId)); if (s.nextD) out.push({ date: s.nextD, t: `Mantenimiento: ${p.name}`, k: 'warn', url: 'planes/' + p.id }); }
+    if (can('alquileres')) for (const r of alive(rentals).filter(mine)) if (r.endDate && r.status === 'activo') out.push({ date: r.endDate, t: `Fin de alquiler ${cs.find(x => x.id === r.clientId)?.name || ''}`, k: 'info', url: 'alquileres/' + r.id });
     return out;
   }) || [];
   const [y, mo] = m.split('-').map(Number);
@@ -97,13 +102,14 @@ export function Calendar() {
 
 // ================= USUARIOS =================
 export function Users() {
-  const users = useLiveQuery(async () => alive(await db.users.toArray())) || [];
+  const users = useLiveQuery(async () => alive(await db.users.toArray()).filter(u => !u.acceso)) || [];
   const units = useUnits();
   return <Page title="Usuarios y permisos" actions={<button className="btn primary" onClick={() => go('usuarios/nuevo')}>+ Usuario</button>}>
     <div className="list">{users.map(u => <button key={u.id} className="item" onClick={() => go('usuarios/' + u.id)}>
       <div><b>{u.name}</b><small>{u.role === 'admin' ? 'Administrador principal' : u.role === 'socio' ? 'Segundo usuario' : 'Operador'} · {u.unitIds?.length ? u.unitIds.map(id => units.find(x => x.id === id)?.code).join(', ') : 'Todas las unidades'}</small></div>
       {!u.active && <Badge>Inactivo</Badge>}
     </button>)}</div>
+    <button className="item" onClick={() => go('accesos')}><div><b>¿Entrará desde su propio celular?</b><small>Dale un acceso propio: ve solo lo que tú permitas</small></div><span className="chev">›</span></button>
     <p className="muted small">Cada persona entra con su PIN en este dispositivo. El operador solo ve las unidades y funciones asignadas, sin importes ni cobranzas salvo que se lo permitas.</p>
   </Page>;
 }
@@ -123,9 +129,15 @@ export function UserForm({ id }: { id?: string }) {
       const data: any = { ...f }; delete data.pin;
       if (f.pin) { data.salt = salt(); data.pinHash = await hashPin(f.pin, data.salt); }
       if (data.role === 'admin') { data.perms = ROLE_DEFAULTS.admin; data.unitIds = []; }
-      const u = await save('users', data) as User;
-      if (isSelf) session.set(u);
-      toast('Usuario guardado'); back();
+      const r = await confirmSave({
+        title: id ? 'Cambios en el usuario' : 'Usuario nuevo', done: 'Usuario guardado', run: () => save('users', data) as Promise<User>,
+        rows: [['Nombre', f.name], ['Rol', data.role === 'admin' ? 'Administrador principal' : data.role === 'socio' ? 'Segundo usuario' : 'Operador'], ['PIN', f.pin ? 'Nuevo' : 'No cambia'], ['Activo', f.active ? 'Sí' : 'No'],
+          ['Unidades', data.unitIds.length ? units.filter(u => data.unitIds.includes(u.id)).map(u => u.code).join(', ') : 'Todas'], ['Funciones', data.role === 'admin' ? 'Todas' : ALL_PERMS.filter(p => data.perms.includes(p.key)).map(p => p.label).join(', ') || 'Ninguna']],
+        warn: data.role === 'admin' && !isSelf ? ['Un administrador puede ver y cambiar todo.'] : [],
+      });
+      if (!r) return;
+      if (isSelf) session.set(r.value);
+      back();
     }}>
       <div className="grid">
         <F label="Nombre *"><input {...txt('name')} required /></F>
@@ -149,22 +161,28 @@ export function UserForm({ id }: { id?: string }) {
 
 // ================= CONFIGURACIÓN =================
 export function Settings() {
-  const { f, setF, txt } = useForm<Company & { extra: string }>({ ...DEFAULT_COMPANY, extra: '' });
-  useEffect(() => { (async () => setF({ ...DEFAULT_COMPANY, ...(await getSetting('company', {})), extra: (await getSetting<number[]>('extraAlarms', [])).join(', ') }))(); }, []);
+  const { f, setF, txt } = useForm<Company & { extra: string }>({ ...companyOf(), extra: '' });
+  useEffect(() => { (async () => setF({ ...companyOf(await getSetting('company', {})), extra: (await getSetting<number[]>('extraAlarms', [])).join(', ') }))(); }, []);
   return <Page title="Configuración">
     <form className="card form" onSubmit={async e => {
       e.preventDefault();
       const { extra, ...c } = f;
-      await setSetting('company', c);
-      await setSetting('extraAlarms', extra.split(/[,\s]+/).filter(Boolean).map(Number).filter(Number.isFinite));
-      toast('Configuración guardada');
+      const days = extra.split(/[,\s]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+      const before: any = companyOf(await getSetting('company', {})), alarms = await getSetting<number[]>('extraAlarms', []);
+      const L: [keyof Company, string][] = [['name', 'Razón social'], ['ruc', 'RUC'], ['phone', 'Teléfono'], ['email', 'Correo'], ['address', 'Dirección'], ['slogan', 'Lema'], ['bank', 'Cuentas bancarias'], ['signer', 'Firma de las cotizaciones'], ['conditions', 'Condiciones']];
+      const rows: PreviewRow[] = L.filter(([k]) => (before[k] || '') !== ((c as any)[k] || '')).map(([k, l]) => [l, (c as any)[k] || '—', before[k] || '—']);
+      if (before.logo !== c.logo) rows.push(['Logo', c.logo ? 'Nuevo' : 'Se quita']);
+      if (alarms.join() !== days.join()) rows.push(['Alarmas de cobranza', days.join(', ') || 'Ninguna', alarms.join(', ') || 'Ninguna']);
+      await confirmSave({ title: 'Cambios en la configuración', rows, warn: rows.length ? [] : ['No cambiaste ningún dato.'], done: 'Configuración guardada', run: async () => { await setSetting('company', c); await setSetting('extraAlarms', days); } });
     }}>
-      <h3>Datos de la empresa (aparecen en el PDF)</h3>
+      <h3>Datos de la empresa</h3>
+      <p className="muted small">Salen en tus cotizaciones y reportes, en PDF y WhatsApp.</p>
       <div className="grid">
-        <F label="Nombre comercial"><input {...txt('name')} /></F><F label="RUC"><input {...txt('ruc')} /></F>
+        <F label="Razón social" wide><input {...txt('name')} /></F><F label="RUC"><input {...txt('ruc')} inputMode="numeric" maxLength={11} /></F>
         <F label="Teléfono / WhatsApp"><input {...txt('phone')} /></F><F label="Correo"><input {...txt('email')} /></F>
         <F label="Dirección" wide><input {...txt('address')} /></F><F label="Lema" wide><input {...txt('slogan')} /></F>
         <F label="Cuentas bancarias para pago" wide><textarea rows={2} {...txt('bank')} /></F>
+        <F label="Quién firma las cotizaciones (nombre y cargo)" wide><input {...txt('signer')} placeholder="Ej.: Nombre y apellidos, Gerente General" /></F>
         <F label="Condiciones por defecto de cotización" wide><textarea rows={3} {...txt('conditions')} /></F>
       </div>
       <div className="row">
@@ -190,37 +208,68 @@ export function Backups({ focus }: { focus?: string } = {}) {
   const last = useLiveQuery(() => getSetting<number>('lastBackup', 0));
   const counts = useLiveQuery(async () => Promise.all(DATA_TABLES.map(async t => [t, await db.table(t).count()] as const))) || [];
   const [mode, setMode] = useState<'combinar' | 'reemplazar'>('combinar');
+  const [damaged, setDamaged] = useState<string[]>([]);
+  const [plan, setPlan] = useState<{ file: File; sum: BackupSummary } | null>(null);
+  const isAdmin = session.user?.role === 'admin';
   const [busy, setBusy] = useState(false);
-  const [bk, setBk] = useState<Blob | null>(null);
+  const [bk, setBk] = useState<Backup | null>(null);
   const storage = useLiveQuery(async () => { try { const e = await navigator.storage?.estimate(); const p = await navigator.storage?.persisted?.(); return { used: e?.usage || 0, persisted: p }; } catch { return null; } });
   const fname = () => `PRGROUP-copia-${today()}-${new Date().toTimeString().slice(0, 5).replace(':', '')}.json`;
+  const make = async () => { const b = await exportBackup(); setDamaged(b.damaged); return b; };
+  const run = async (file: File, m: RestoreMode, sum: BackupSummary) => {
+    setPlan(null); setBusy(true); toast('Restaurando copia, espera…', 'warn');
+    try {
+      // antes de reemplazar se guarda una copia de lo que hay ahora, para poder volver atrás
+      if (m !== 'combinar' && sum.rows.some(r => !['users', 'units', 'plans'].includes(r.table) && r.now)) download((await make()).blob, `ANTES-de-restaurar-${fname()}`);
+      const r = await importBackup(file, m);
+      toast(`Copia restaurada: ${r.records} registros${r.skipped ? `, ${r.skipped} sin cambios` : ''}`);
+      if (m !== 'combinar') { localStorage.removeItem('pr_lastuser'); setTimeout(() => { session.set(null); location.hash = '#/inicio'; location.reload(); }, 800); return; }
+      if (syncEnabled()) syncNow();
+    } catch (er: any) { toast(er.message, 'bad'); }
+    setBusy(false);
+  };
+  const summary = (s: BackupSummary) => [
+    s.exportedAt ? `Copia del ${fdatetime(Date.parse(s.exportedAt))}.` : '',
+    ...s.rows.filter(r => r.now !== r.copy).map(r => `${TABLE_LABEL[r.table]}: ahora ${r.now}, en la copia ${r.copy}`),
+    s.newAdmins.length ? `Atención: la copia agrega como administrador a ${s.newAdmins.join(', ')}.` : '',
+  ].filter(Boolean).join('\n');
   return <Page title="Copias de seguridad">
     <div className="card">
       <h3>Exportar copia</h3>
       <p className="muted">Guarda TODO (registros, fotos, documentos, historial) en un archivo. Guárdalo en Drive, en tu correo o envíalo por WhatsApp a ti mismo. Última copia: {last ? fdatetime(last) : 'nunca'}.</p>
       <div className="actions">
-        <button className="btn primary" onClick={async () => { download(await exportBackup(), fname()); toast('Copia descargada'); }}>Descargar copia</button>
-        {!bk ? <button className="btn" onClick={async () => setBk(await exportBackup())}>Preparar para compartir</button>
-          : <button className="btn wa" onClick={async () => { const r = await shareFile(bk, fname()); if (r !== 'cancelled') setBk(null); }}>Compartir copia (WhatsApp, Drive…)</button>}
+        <button className="btn primary" onClick={async () => { download((await make()).blob, fname()); await markBackup(); toast('Copia descargada'); }}>Descargar copia</button>
+        {!bk ? <button className="btn" onClick={async () => setBk(await make())}>Preparar para compartir</button>
+          : <button className="btn wa" onClick={async () => { const r = await shareFile(bk.blob, fname()); if (r !== 'cancelled') { await markBackup(); setBk(null); } }}>Compartir copia (WhatsApp, Drive…)</button>}
       </div>
+      {damaged.length > 0 && <p className="bad small" data-testid="backup-damaged">La copia salió completa, menos {damaged.length} archivo(s) adjunto(s) que están dañados en este equipo: {damaged.slice(0, 5).join(', ')}{damaged.length > 5 ? '…' : ''}. Si los tienes en otro lado, vuelve a adjuntarlos.</p>}
     </div>
-    <div className="card">
+    {!isAdmin && <p className="muted small">Solo el administrador puede restaurar una copia.</p>}
+    {isAdmin && <div className="card">
       <h3>Restaurar copia</h3>
       <div className="seg">
         <button className={mode === 'combinar' ? 'on' : ''} onClick={() => setMode('combinar')}>Combinar (sin duplicados)</button>
         <button className={mode === 'reemplazar' ? 'on' : ''} onClick={() => setMode('reemplazar')}>Reemplazar todo</button>
       </div>
-      <p className="muted small">{mode === 'combinar' ? 'Agrega lo que falta y actualiza solo si la copia es más reciente. Útil para juntar datos de dos celulares.' : 'Borra los datos de este equipo y los reemplaza por la copia.'}</p>
+      <p className="muted small">{mode === 'combinar' ? 'Agrega lo que falta y actualiza solo si la copia es más reciente. Útil para juntar datos de dos celulares.' : 'Este equipo queda como la copia. Antes verás qué cambia y se descargará una copia de lo que hay ahora.'}</p>
       <label className="btn">Elegir archivo de copia…<input type="file" hidden accept="application/json,.json" data-testid="restore-input" onChange={async e => {
         const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
-        if (mode === 'reemplazar' && !await ask('Se reemplazarán TODOS los datos de este equipo por la copia. ¿Continuar?', 'Reemplazar')) return;
-        setBusy(true); toast('Restaurando copia, espera…', 'warn');
-        try { const r = await importBackup(file, mode); toast(`Copia restaurada: ${r.records} registros${r.skipped ? `, ${r.skipped} sin cambios` : ''}`); if (mode === 'reemplazar') { localStorage.removeItem('pr_lastuser'); setTimeout(() => { session.set(null); location.hash = '#/inicio'; location.reload(); }, 800); } }
-        catch (er: any) { toast(er.message, 'bad'); }
-        finally { if (mode !== 'reemplazar') setBusy(false); }
+        let sum: BackupSummary;
+        try { sum = await readBackup(file); } catch (er: any) { return toast(er.message, 'bad'); }
+        if (mode === 'combinar') { if (!sum.newAdmins.length || await ask(summary(sum) + '\n¿Continuar?', 'Combinar')) await run(file, 'combinar', sum); return; }
+        if (syncEnabled()) return setPlan({ file, sum });
+        if (await ask(`Se reemplazarán TODOS los datos de este equipo por la copia.\n\n${summary(sum)}\n\nAntes se descargará una copia de lo que hay ahora. ¿Continuar?`, 'Reemplazar')) await run(file, 'reemplazar', sum);
       }} /></label>
       {busy && <div className="sheet-bg"><div className="sheet small"><p>Restaurando copia… no cierres la app.</p></div></div>}
-    </div>
+      {plan && <Sheet title="Este equipo está conectado a la nube" onClose={() => setPlan(null)}>
+        <p className="small" style={{ whiteSpace: 'pre-line' }}>{summary(plan.sum)}</p>
+        <p className="muted small">Antes se descargará una copia de lo que hay ahora en este equipo.</p>
+        <button className="btn primary block" data-testid="restore-cloud-wins" onClick={() => run(plan.file, 'reemplazar', plan.sum)}>Recuperar lo que falta</button>
+        <small className="muted">Recomendado. Se carga la copia y se compara con la nube: en cada registro queda el cambio más reciente.</small>
+        <button className="btn block" data-testid="restore-copy-wins" onClick={async () => { const p = plan; if (await ask('Lo que está en la copia reemplazará a lo más nuevo en TODOS tus equipos (celular, PC y nube). Lo que registraste después de la copia no se borra. ¿Seguro?', 'Sí, la copia manda')) await run(p.file, 'mandar', p.sum); }}>Que la copia mande en todos los equipos</button>
+        <small className="muted">Solo si los datos de la nube están mal y la copia está bien.</small>
+      </Sheet>}
+    </div>}
     <div className="card" id="sync">
       <h3>Sincronización en la nube</h3>
       <p className="muted small">Con Internet, los cambios de este equipo suben solos y bajan los de tus otros equipos. Sin Internet sigues trabajando normal: se sincroniza cuando vuelva la señal. No se duplica nada.</p>
@@ -241,14 +290,16 @@ export function Trash() {
   const rows = useLiveQuery(async () => {
     const out: { t: DataTable; r: any }[] = [];
     for (const t of DATA_TABLES) if (t !== 'attachments') for (const r of await db.table(t).filter((x: any) => !!x.deletedAt).toArray()) out.push({ t, r });
-    return out.sort((a, b) => b.r.deletedAt - a.r.deletedAt);
+    // la deuda y el pago automático de un viaje eliminado vuelven con él: no se muestran aparte
+    const gone = new Set(out.map(x => x.r.id));
+    return out.filter(x => !(x.r.deletedWith && gone.has(x.r.deletedWith))).sort((a, b) => b.r.deletedAt - a.r.deletedAt);
   }) || [];
   const label = (r: any) => r.name || r.description || r.title || r.number || r.code || (r.amount ? money(r.amount) : '') || (r.total ? money(r.total) : '') || r.date || r.id;
   return <Page title="Papelera">
     {!rows.length && <Empty>La papelera está vacía.</Empty>}
     <div className="list">{rows.map(({ t, r }) => <div key={r.id} className="item">
-      <div><b>{TABLE_LABEL[t]}: {String(label(r)).slice(0, 60)}</b><small>Eliminado {fdatetime(r.deletedAt)}{r.date ? ' · ' + fdate(r.date) : ''}</small></div>
-      <button className="btn small" onClick={async () => { await restore(t, r.id); toast('Registro recuperado'); }}>Recuperar</button>
+      <div><b>{TABLE_LABEL[t]}: {String(label(r)).slice(0, 60)}</b><small>Eliminado {fdatetime(r.deletedAt)}{t === 'trips' || t === 'rentals' ? ' · se recupera con su deuda' : ''}{r.date ? ' · ' + fdate(r.date) : ''}</small></div>
+      <button className="btn small" onClick={async () => { const err = await restoreRecord(t, r.id); toast(err || 'Registro recuperado', err ? 'bad' : 'ok'); }}>Recuperar</button>
     </div>)}</div>
   </Page>;
 }
