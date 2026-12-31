@@ -37,7 +37,7 @@ await step('A1', 'Fabrizio entra con su enlace, registra un viaje, y el dueño l
   const F = await device('fabrizio', { setup: false }); const correo = mail(); await abrir(F, inv.hash, correo); await pin(F); await foto(F, 'fabrizio-inicio');
   // lo que hay de verdad dentro de su celular, no solo lo que se ve
   const dentro = JSON.stringify(await Promise.all(['trips', 'clients', 'receivables', 'payments', 'expenses', 'users', 'units', 'audit', 'settings'].map(t => F.all(t))));
-  assert(dentro.includes('CANTERA') && dentro.includes('CLIENTE QA'), 'No le llegó lo que sí puede ver'); assert(!dentro.includes('777'), 'El precio llegó a su celular');
+  assert(dentro.includes('CANTERA') && dentro.includes('CLIENTE QA'), 'No le llegó lo que sí puede ver'); { const x = dentro.match(/.{0,60}(?<![\w-])777(?![\w-]).{0,20}/); assert(!x, 'El precio llegó a su celular: ' + x); };
   same([(await F.all('receivables')).length, (await F.all('users')).filter(u => u.pinHash).length], [0, 1], 'Deudas y PIN ajenos en su celular');
   for (const p of ['cobranzas', 'gastos', 'reportes', 'usuarios', 'accesos', 'configuracion', 'copias', 'nube', 'papelera', 'historial', 'clientes', 'gastos/nuevo']) { await F.go(p); assert(/sin acceso/i.test(await F.text()), 'Abre ' + p); }
   await F.go('viajes/' + (await F.all('trips'))[0].id); await F.page.waitForSelector('[data-testid=look-only]');
@@ -82,6 +82,8 @@ await step('A3', 'Cambiar permisos y quitar el acceso', async () => {
   await P.go('cobranzas'); assert((await P.text()).includes('777.00') && !/Abonar|\+ Deuda/.test(await P.text()), 'Papá debe ver la deuda sin poder cobrarla'); await foto(P, 'papa-cobranzas');
   await P.go('reportes'); assert(!/sin acceso/i.test(await P.text()), 'Papá no ve reportes'); await P.go('viajes/nuevo'); assert(/sin acceso/i.test(await P.text()), 'Papá puede registrar viajes');
   // de «solo mirar todo» a «lo simple»: los importes salen de su celular
+  // caso difícil: el cambio llega con hora igual o anterior a lo último que su celular ya leyó (reloj de la nube, escritura a destiempo)
+  await P.page.evaluate(() => new Promise((res, rej) => { const r = indexedDB.open('prgroup'); r.onerror = rej; r.onsuccess = () => { const tx = r.result.transaction('settings', 'readwrite'), st = tx.objectStore('settings'), q = st.get('bandeja'); q.onsuccess = () => { q.result.value.srv = Date.now() + 30_000; st.put(q.result); }; tx.oncomplete = () => { r.result.close(); res(); }; tx.onerror = rej; }; }));
   await D.go('accesos/' + inv.acceso); await D.page.locator('[data-testid=plan-simple]').click(); await D.page.locator('[data-testid=acc-save]').click(); await D.page.locator('[data-testid=confirm-save]:enabled').click(); await D.page.waitForSelector('.confirm', { state: 'detached' });
   await sync(P); same((await P.all('receivables')).length, 0, 'Deudas en el celular de papá'); assert(!JSON.stringify(await P.all('trips')).includes('777'), 'Sigue teniendo precios');
   // registra algo sin señal, le quitan el acceso: se borra lo de la empresa y no se pierde lo suyo
@@ -136,12 +138,13 @@ await step('A6', 'Paco en un Samsung A01: registra con pocos toques, sin señal,
   // cliente conocido: dos toques y confirmar
   await p.locator('.pill-btn').click(); await p.locator('[data-testid=client-chip]', { hasText: 'CLIENTE QA' }).click(); await sinDesborde(P, 'viaje'); await foto(P, 'paco-viaje'); await P.save();
   // cliente nuevo: solo el nombre, sin otra pantalla de por medio, y queda elegido
-  await P.go('viajes/nuevo'); await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('Constructora El Sol'); same(await p.locator('[data-testid=quick-client] [data-v=empresa]').getAttribute('aria-checked'), 'true', 'Tipo propuesto'); await foto(P, 'paco-cliente');
+  await P.go('viajes/nuevo'); await p.locator('[data-testid=client-chip]', { hasText: 'CLIENTE QA' }).click(); /* se arrepiente: es otro cliente */ await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('Constructora El Sol'); same(await p.locator('[data-testid=quick-client] [data-v=empresa]').getAttribute('aria-checked'), 'true', 'Tipo propuesto'); await foto(P, 'paco-cliente');
   await p.locator('[data-testid=qc-save]').click(); await p.waitForSelector('[data-testid=quick-client]', { state: 'detached' }); await foto(P, 'paco-cliente-elegido'); await P.save();
   await P.go('combustible/nuevo'); await P.fill('gallons', 12); await P.fill('hourmeter', 1008); await P.save();
   await P.go('inicio'); await p.locator('[data-testid=repeat-last]').click(); await p.locator('[data-testid=confirm-save]:enabled').click(); await p.waitForSelector('.confirm', { state: 'detached' });
   await p.waitForFunction(() => document.querySelector('[data-testid=my-day]')?.innerText.includes('Hoy: 3 viajes')); assert(/^[45] por enviar/.test(await p.locator('[data-testid=day-sent]').innerText()), 'No dice qué falta enviar'); await foto(P, 'paco-dia');
   await P.ctx.setOffline(false); await sync(P); same(await p.locator('[data-testid=day-sent]').innerText(), 'Todo enviado', 'Estado del día');
+  same((await P.all('trips')).filter(t => t.origin === 'CANTERA').length, 2, 'La ruta de un cliente pasó a otro');
   same([...new Set((await P.all('trips')).filter(t => t.createdBy === inv.acceso).map(t => t.operator))], ['Paco'], 'Chofer del viaje');
   // el dueño
   await D.go('inicio'); await D.sync(); await D.go('inicio'); const card = D.page.locator('[data-testid=team-today]'); await card.waitFor(); assert(/Paco hoy: 3 viajes/.test(await card.innerText()) && /3 sin precio/.test(await card.innerText()), 'Tarjeta: ' + await card.innerText()); await foto(D, 'dueno-inicio');
@@ -152,6 +155,64 @@ await step('A6', 'Paco en un Samsung A01: registra con pocos toques, sin señal,
   await D.go('reportes/dia/' + hoy); await D.page.waitForSelector('[data-testid=t-Viajes]'); const t = await D.text(); assert(t.includes('Constructora El Sol') && t.includes('1,554.00') && t.includes('2 viajes están sin precio') && /Horómetro inicial\s+1,?000/.test(t) && /Horómetro final\s+1,?008/.test(t) && /Horas trabajadas\s+8/.test(t) && t.includes('12 gal'), 'El reporte del día no trae lo de Paco: ' + t.replace(/\s+/g, ' ').slice(0, 1500)); await foto(D, 'dueno-reporte');
   await D.go('reportes/semana/' + hoy); await D.page.waitForSelector('[data-testid=t-Viajes]'); assert((await D.text()).includes('Constructora El Sol'), 'El reporte semanal no trae lo de Paco');
   same([D.errors, P.errors], [[], []], 'Errores');
+});
+
+const confirmar = async d => { await d.page.locator('[data-testid=confirm-save]:enabled').click(); await d.page.waitForSelector('.confirm', { state: 'detached' }); await d.page.waitForTimeout(300); };
+const publicar = async (d, title, text, { prioridad, para, captura } = {}) => {
+  await d.go('avisos'); await d.page.locator('#aviso-title').fill(title); await d.page.locator('#aviso-text').fill(text);
+  if (prioridad) await d.page.getByRole('button', { name: prioridad, exact: true }).click();
+  if (para) { await d.page.getByRole('button', { name: 'Elegir personas' }).click(); await d.page.getByRole('checkbox', { name: para }).check(); }
+  if (captura) await foto(d, captura); await d.page.locator('[data-testid=aviso-publicar]').click(); await confirmar(d);
+};
+const VENTANA = '[data-testid=aviso-entrada]', OK = '[data-testid=aviso-ok]';
+await step('A7', 'Avisos: Paco los lee uno por uno al entrar, el creador ve quién leyó, y la nube no deja crearlos a nadie más', async () => {
+  const { D } = await dueno(); const inv = await invitar(D, 'Paco', 'simple'), correo = mail();
+  const P = await device('paco', { setup: false, ...A01 }), p = P.page; await abrir(P, inv.hash, correo); await pin(P);
+  same(await p.locator(VENTANA).count(), 0, 'Avisos antes de tiempo');
+  await D.go('inicio'); await D.page.locator('[data-testid=aviso-atajo]').click(); await D.page.waitForSelector('#aviso-title');
+  // un borrador no le llega a nadie
+  await D.page.locator('#aviso-title').fill('BORRADOR'); await D.page.locator('#aviso-text').fill('todavía no'); await D.page.locator('[data-testid=aviso-borrador]').click(); await D.page.waitForSelector('[data-testid=aviso-item]');
+  await publicar(D, 'Feriado', 'El lunes no se trabaja.'); await publicar(D, 'Salida de mañana', 'Salimos a las 6:00.\nRevisar el aceite antes de partir.', { prioridad: 'Urgente', para: 'Paco', captura: 'aviso-escribir' }); await D.sync();
+  // con un formulario abierto no interrumpe; al volver al inicio sí aparece, primero lo urgente
+  await P.go('viajes/nuevo'); await sync(P); await wait(async () => (await P.all('avisos')).length === 2, 'No llegaron los avisos'); same(await p.locator(VENTANA).count(), 0, 'Interrumpe el formulario');
+  await P.go('inicio'); await p.waitForSelector(VENTANA + ' >> text=Salida de mañana'); const t = await p.locator(VENTANA).innerText(); assert(t.includes('Dueño') && t.includes('Publicado el') && t.includes('Quedan 2'), 'Ventana: ' + t); await sinDesborde(P, 'aviso'); await foto(P, 'aviso-paco-entra');
+  // no se puede saltar: ni tocando fuera, ni con Escape, ni cerrando la app
+  await p.mouse.click(5, 5); await p.keyboard.press('Escape'); assert(await p.locator(VENTANA).count(), 'Se cierra sin ENTENDIDO'); await p.evaluate(() => { location.hash = '#/viajes/nuevo'; }); await p.reload(); await P.login('4321'); await p.waitForSelector(VENTANA + ' >> text=Salida de mañana');
+  // ENTENDIDO sin señal: queda guardado y llega después
+  await P.go('inicio'); await P.ctx.setOffline(true); await p.locator(OK).click(); await p.waitForSelector(VENTANA + ' >> text=Feriado'); await p.locator(OK).click(); await p.waitForSelector(VENTANA, { state: 'detached' });
+  same((await P.all('lecturas')).map(l => l.sync), ['pendiente', 'pendiente'], 'Lecturas sin señal'); await foto(P, 'aviso-paco-inicio');
+  await P.ctx.setOffline(false); await sync(P); await sync(P); await D.sync(); await D.sync(); same((await D.all('lecturas')).map(l => l.persona), [inv.acceso, inv.acceso], 'Lecturas del dueño');
+  await D.go('avisos'); await D.page.locator('[data-testid=aviso-lecturas] summary').first().click(); assert(/Leído por 1 de 1/.test(await D.text()), 'No dice quién leyó: ' + await D.text()); await D.page.locator('[data-testid=aviso-item]').first().scrollIntoViewIfNeeded(); await foto(D, 'aviso-lista');
+  await p.reload(); await P.login('4321'); await P.page.waitForTimeout(600); same(await p.locator(VENTANA).count(), 0, 'Se repite lo ya leído');
+  const Q = await device('paco2', { setup: false, ...A01 }); await Q.page.locator('[data-testid=setup-invited]').click(); await Q.page.locator('#en-user').fill(correo); await Q.page.locator('#en-pass').fill('clave123'); await Q.page.locator('[data-testid=enter]').click(); await pin(Q); await Q.page.waitForTimeout(600); same([(await Q.all('avisos')).length, await Q.page.locator(VENTANA).count()], [2, 0], 'En su otro celular se repite');
+  // ni en la app ni en la nube puede crear, cambiar o borrar avisos
+  await P.go('mas'); assert(!(await P.text()).includes('Avisos del creador'), 'Paco ve la opción'); await P.go('avisos'); assert(/sin acceso/i.test(await P.text()) && !await p.locator('#aviso-text').count(), 'Paco puede escribir avisos');
+  const f = await auth('signInWithPassword', correo), x = await auth('signUp', mail()), s = v => ({ stringValue: v }), id = (await D.all('avisos'))[0].id, E = `empresas/${inv.empresa}`;
+  for (const tok of [f.idToken, x.idToken, null]) {
+    for (const [ruta, campos] of [[`${E}/avisos/falso`, { j: s('{}') }], [`${E}/avisos/${id}`, { j: s('{}') }], [`${E}/lecturas/falsa`, { j: s('{}') }], [`${inv.base}/bandeja/${id}`, { t: s('avisos'), j: s('{}') }], [`${inv.base}/envios/falso`, { t: s('avisos'), j: s('{}') }]]) await denied(tok, 'Escribe en ' + ruta, ruta, 'PATCH', campos);
+    await denied(tok, 'Lee todos los avisos', `${E}/avisos`); await denied(tok, 'Lee quién leyó', `${E}/lecturas`); await denied(tok, 'Borra un aviso', `${E}/avisos/${id}`, 'DELETE');
+  }
+  same([D.errors, P.errors], [[], []], 'Errores');
+});
+
+await step('A8', 'Avisos: actualizar, corregir sin releer y eliminar; llegan solos, y otro usuario con PIN también los lee', async () => {
+  const { D, email } = await dueno(); const inv = await invitar(D, 'Papá', 'mirar');
+  const P = await device('papa', { setup: false }), p = P.page; await abrir(P, inv.hash, mail()); await pin(P);
+  await publicar(D, 'Reunión', 'A las 5'); await D.sync(); await sync(P); await p.locator(OK).click(); await p.waitForSelector(VENTANA, { state: 'detached' });
+  const editar = async (texto, releer) => { await D.go('avisos'); await D.page.getByRole('button', { name: 'Editar', exact: true }).click(); await D.page.locator('#aviso-text').fill(texto); await D.page.locator('[data-testid=aviso-releer]').setChecked(releer); await D.page.locator('[data-testid=aviso-publicar]').click(); await confirmar(D); await D.sync(); await sync(P); await p.waitForTimeout(300); };
+  await editar('A las 5 pm', false); same([(await P.all('avisos'))[0].text, await p.locator(VENTANA).count()], ['A las 5 pm', 0], 'Corregir sin releer');
+  await editar('A las 6 pm', true); await p.waitForSelector(VENTANA + ' >> text=A las 6 pm'); await p.locator(OK).click(); await p.waitForSelector(VENTANA, { state: 'detached' });
+  await sync(P); await D.sync(); await D.go('avisos'); assert(/Leído por 1 de 1/.test(await D.text()), 'La nueva lectura no cuenta');
+  // sin tocar nada: publica, y le aparece solo con la app abierta
+  await publicar(D, 'Automático', 'Llega solo'); await p.waitForSelector(VENTANA + ' >> text=Automático', { timeout: 90000 }); await p.locator(OK).click();
+  for (const _ of [1, 2]) { await D.go('avisos'); await D.page.locator('[data-testid=aviso-eliminar]').first().click(); await D.page.locator('[data-testid=ask-ok]').click(); await D.page.waitForTimeout(400); }
+  await D.sync(); await sync(P); same((await P.all('avisos')).length, 0, 'Sigue en su celular'); await D.go('papelera'); assert((await D.text()).includes('Automático'), 'No está en la papelera');
+  // el creador es el mismo en su PC, que también puede publicar; un segundo administrador no
+  const C = await device('pc', { from: email }); await C.sync(); await publicar(C, 'Desde la PC', 'Hola'); await C.sync(); await sync(P); await p.waitForSelector(VENTANA + ' >> text=Desde la PC');
+  await C.go('usuarios/nuevo'); await C.page.locator('#f-name').fill('Otro admin'); await C.page.locator('main select').first().selectOption('admin'); await C.page.locator('main input.secret, main input[inputmode=numeric]').first().fill('5678'); await C.page.getByRole('button', { name: 'Guardar', exact: true }).click(); await C.page.waitForTimeout(500); if (await C.page.locator('[data-testid=confirm-save]').count()) await confirmar(C);
+  await C.page.reload(); await C.login('5678', 'Otro admin'); await C.page.waitForSelector(VENTANA + ' >> text=Desde la PC'); await C.page.locator(OK).click(); await C.page.waitForSelector(VENTANA, { state: 'detached' });
+  same(await C.page.locator('[data-testid=aviso-atajo]').count(), 0, 'Otro administrador ve la opción'); await C.go('avisos'); assert(/sin acceso/i.test(await C.text()), 'Otro administrador puede escribir avisos'); same((await C.all('lecturas')).filter(l => l.persona !== inv.acceso).length, 1, 'Lectura del usuario con PIN');
+  same([D.errors, P.errors, C.errors], [[], [], []], 'Errores');
 });
 
 await finish();

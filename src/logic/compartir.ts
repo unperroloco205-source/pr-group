@@ -6,6 +6,7 @@
 import { db, strip, type DataTable, type Perm } from '../db';
 import { baseOf, deviceId, diff, stamp, uid } from '../data';
 import { addDays, round2, today } from './format';
+import { lecturaId, visible } from './avisos';
 import { completar } from './miembro';
 import { EXPENSE_CATS } from './gastos';
 import { hourmeterAfter, readingOf, READING_SOURCE, type ReadingTable } from './ops';
@@ -64,6 +65,12 @@ export function proyectar(a: Acceso, d: Record<string, any[]>, hoy = today()): M
   // con una unidad asignada, lo general de la empresa no se comparte (suya() ya lo dejó fuera)
   if (p.has('viajes') || p.has('clientes') || p.has('cobranzas') || todo)
     for (const c of vivos(d.clients)) put('clients', p.has('clientes') ? sinTarifa(strip(c), p) : { id: c.id, name: c.name, kind: c.kind, obra: c.obra, createdAt: c.createdAt, updatedAt: c.updatedAt, createdBy: c.createdBy, updatedBy: c.updatedBy, version: c.version });
+  // avisos del creador que son para esta persona, sin decirle quién más los recibe
+  for (const v of vivos(d.avisos)) if (visible(v, a.id, hoy)) {
+    put('avisos', { ...strip(v), para: [] });
+    // lo que ya leyó, para no repetírselo si entra en otro celular
+    for (const l of vivos(d.lecturas)) if (l.avisoId === v.id && l.persona === a.id && l.publicado === v.publicado) put('lecturas', strip(l));
+  }
   // nombres, para «Registrado por …». Sin PIN ni permisos, e inactivos: no sirven para entrar
   const autores = new Set([...out.values()].flatMap(x => [x.row.createdBy, x.row.updatedBy]));
   for (const u of d.users || []) if (u.id !== a.id && autores.has(u.id)) put('users', { id: u.id, name: u.name, role: 'operador', perms: [], unitIds: [], active: false, pinHash: '', salt: '', createdAt: u.createdAt, updatedAt: u.updatedAt });
@@ -126,12 +133,25 @@ export type Resultado = 'guardado' | 'igual' | 'rechazado';
  * cambios a un registro que no es suyo o que el dueño ya modificó o eliminó. Lo rechazado queda anotado en el Historial: no se pierde.
  */
 export async function recibir(a: Acceso, t: string, row: any, blob?: Blob): Promise<Resultado> {
+  if (t === 'lecturas') return recibirLectura(a, row);
   const r = await guardar(a, t, row, blob);
   if (r === 'rechazado' && CAMPOS[t] && row && ID.test(row.id)) {
     const changes = Object.fromEntries(Object.entries(CAMPOS[t]).map(([k, tipo]) => [k, limpio(tipo, row[k])]).filter(([, v]) => v !== undefined).map(([k, v]) => [k, [undefined, v]]));
     await db.audit.put({ id: `rech-${row.id}-${Number(row.updatedAt) || 0}`, at: Date.now(), userId: a.id, userName: a.nombre, table: t, recordId: row.id, action: 'editar', changes: changes as any, label: 'Envío no aceptado: el registro no cambió' });
   }
   return r;
+}
+/** Anota que esta persona leyó un aviso. Vale solo a su nombre, y si el aviso era para ella. */
+function recibirLectura(a: Acceso, row: any): Promise<Resultado> {
+  return db.transaction('rw', [db.avisos, db.lecturas], async () => {
+    const publicado = Number(row?.publicado), v = typeof row?.avisoId === 'string' ? await db.avisos.get(row.avisoId) : undefined;
+    if (!v || !(publicado > 0 && publicado <= v.publicado) || (v.para.length && !v.para.includes(a.id))) return 'rechazado';
+    const id = lecturaId(v.id, publicado, a.id), now = Date.now();
+    if (await db.lecturas.get(id)) return 'igual';
+    const at = Math.min(Number(row.at) || now, now);
+    await db.lecturas.put({ id, avisoId: v.id, publicado, persona: a.id, at, createdAt: at, updatedAt: now, createdBy: a.id, updatedBy: a.id, deletedAt: null, deviceId: deviceId(), version: 1, sync: 'pendiente' });
+    return 'guardado';
+  });
 }
 function guardar(a: Acceso, t: string, row: any, blob?: Blob): Promise<Resultado> {
   return db.transaction('rw', [db.trips, db.clients, db.fuel, db.expenses, db.hourlogs, db.checklists, db.incidents, db.maintenance, db.attachments, db.units, db.plans, db.audit], async () => {

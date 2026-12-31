@@ -13,6 +13,7 @@ import { ChecklistForm, ChecklistList, IncidentForm, IncidentList } from './chec
 import { Reports } from './reports';
 import { PeriodPage } from './period';
 import { ChoferHome, Seguimiento } from './chofer';
+import { Avisos } from './avisos';
 import { Assistant } from './assistant';
 import { Backups, Calendar, Help, History, Logout, Notifications, Settings, Trash, UserForm, Users } from './system';
 
@@ -78,6 +79,7 @@ export function Router({ route }: { route: string[] }) {
     case 'usuarios': return crud(a, b, Users, UserForm);
     case 'accesos': return !a ? <Accesos /> : <AccesoForm key={a} id={NEW.includes(a) ? undefined : a} />;
     case 'seguimiento': return esMiembro() || !can('viajes') ? <Page title="Sin acceso"><Empty>Esta sección es del administrador.</Empty></Page> : <Seguimiento key={a + b} id={a} date={b} />;
+    case 'avisos': return <Avisos />;
     case 'mi-acceso': return <MiAcceso />;
     case 'configuracion': return <Settings />;
     case 'copias': return <Backups />;

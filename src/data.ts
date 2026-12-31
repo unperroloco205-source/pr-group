@@ -69,6 +69,14 @@ export function canUnit(unitId?: string, u: User | null | undefined = current): 
   return u.unitIds.includes(unitId);
 }
 
+/** El creador de la app: el primer administrador activo de la empresa. Solo él deja avisos a los demás. */
+export async function creador(): Promise<User | undefined> {
+  if (esMiembro()) return undefined;
+  return (await db.users.toArray()).filter(u => u.role === 'admin' && u.active && !u.deletedAt).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))[0];
+}
+export const esCreador = async () => !!current && (await creador())?.id === current.id;
+const cuidaAvisos = async (t: DataTable) => { if (t === 'avisos' && !await esCreador()) throw new Error('Solo el creador de la app puede dejar avisos.'); };
+
 // ---------- escrituras con auditoría ----------
 export function diff(a: any, b: any) {
   const out: Record<string, [unknown, unknown]> = {};
@@ -100,6 +108,7 @@ export async function save<T extends Partial<Base>>(table: DataTable, rec: T, la
   const now = Date.now();
   const prev = rec.id ? await t.get(rec.id) : undefined;
   if (!editable(table, prev)) throw new Error(SOLO_MIRAR);
+  await cuidaAvisos(table);
   const full: any = {
     ...prev, ...rec,
     id: rec.id || uid(),
@@ -112,7 +121,7 @@ export async function save<T extends Partial<Base>>(table: DataTable, rec: T, la
   };
   if (opts.revive) delete full.deletedWith;
   await t.put(full);
-  await log(table, full.id, prev ? 'editar' : 'crear', prev ? diff(prev, full) : undefined, label);
+  if (table !== 'lecturas') await log(table, full.id, prev ? 'editar' : 'crear', prev ? diff(prev, full) : undefined, label);
   scheduleSync();
   return full;
 }
@@ -122,6 +131,7 @@ export async function remove(table: DataTable, id: string, label?: string, extra
   const t = (db as any)[table];
   const prev = await t.get(id);
   if (!prev) return;
+  await cuidaAvisos(table);
   if (esMiembro()) {
     // solo puede quitar una foto que aún no envía; lo ya enviado es de la empresa
     if (table !== 'attachments') throw new Error(SOLO_MIRAR);
@@ -138,6 +148,7 @@ export async function restore(table: DataTable, id: string) {
   const prev = await t.get(id);
   if (!prev) return;
   if (esMiembro()) throw new Error(SOLO_MIRAR);
+  await cuidaAvisos(table);
   const { deletedWith: _w, ...rest } = prev;
   await t.put({ ...rest, deletedAt: null, updatedAt: stamp(prev), updatedBy: current?.id, sync: 'pendiente', ...baseOf(table, prev), deviceId: deviceId(), version: (prev.version || 0) + 1 });
   await log(table, id, 'restaurar');

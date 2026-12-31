@@ -111,3 +111,26 @@ describe('en el equipo de la persona invitada', () => {
     expect(ts.map(t => t.total)).toEqual([0, 0]); expect(await db.receivables.count()).toBe(n);
   });
 });
+
+describe('«Gastos que paga» y la tarifa del cliente', () => {
+  const garaje = (x: any = {}) => ({ id: 'garaje-1', createdAt: 5, updatedAt: 10, date: HOY, time: '20:00', unitId: 'h1', category: 'Garaje', description: 'Garaje', amount: 15, ...x });
+  it('su garaje llega a la empresa a su nombre, una sola vez, y él solo vuelve a ver el suyo', async () => {
+    const a = acc(['misgastos']);
+    expect([await recibir(a, 'expenses', garaje()), await recibir(a, 'expenses', garaje())]).toEqual(['guardado', 'igual']);
+    expect(await db.expenses.get('garaje-1')).toMatchObject({ amount: 15, category: 'Garaje', createdBy: F1 });
+    const suyos = [...proyectar(a, await todo(), HOY).values()].filter(x => x.t === 'expenses');
+    expect(suyos.map(x => x.row.id)).toEqual(['garaje-1']);
+  });
+  it('no puede cambiar un gasto de la empresa', async () => {
+    const [ajeno] = await db.expenses.toArray();
+    expect(await recibir(acc(['misgastos']), 'expenses', garaje({ id: ajeno.id, updatedAt: 9e15 }))).toBe('rechazado');
+    expect(await db.expenses.get(ajeno.id)).toEqual(ajeno);
+  });
+  it('la tarifa del cliente solo sale con el permiso de precios', async () => {
+    await db.clients.update('c1', { rate: 43210 });
+    const j = async (p: any[]) => JSON.stringify([...proyectar(acc(completar(p)), await todo(), HOY).values()]);
+    expect(await j(['viajes', 'clientes'])).not.toContain('43210');
+    expect(await j(['viajes'])).not.toContain('43210');
+    expect(await j(['viajes', 'clientes', 'precios'])).toContain('43210');
+  });
+});

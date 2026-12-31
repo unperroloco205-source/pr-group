@@ -18,6 +18,7 @@ import { OfflineIndicator } from './ui/registro';
 import { hasConfig } from './logic/sync';
 import { REGISTRA, esMiembro } from './logic/miembro';
 import { AvisoRegistros } from './pages/chofer';
+import { AvisosAlEntrar } from './pages/avisos';
 import { AccesoQuitado, Entrar } from './pages/accesos';
 
 function useSession() {
@@ -157,7 +158,7 @@ const NAV = [
 const SECTION: Record<string, string> = {
   viajes: 'inicio', alquileres: 'inicio', cotizaciones: 'inicio', clientes: 'inicio', operaciones: 'inicio', asistente: 'inicio',
   unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
-  'mis-gastos': 'inicio', gastos: 'mas', nube: 'mas', reportes: 'mas', seguimiento: 'inicio', accesos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
+  'mis-gastos': 'inicio', gastos: 'mas', nube: 'mas', reportes: 'mas', seguimiento: 'inicio', accesos: 'mas', avisos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
 };
 
 export default function App() {
@@ -213,6 +214,7 @@ export default function App() {
         ? <button key="+" className="fab" aria-label="Registrar" data-testid="fab" onClick={() => setQuick(true)}><span><Icon n="plus" s={30} /></span></button>
         : <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}><Icon n={n.i} s={24} /><span>{n.l}</span></button>)}
     </nav>
+    <AvisosAlEntrar libre={route.length === 1} />
     {quick && <QuickAdd onClose={() => setQuick(false)} />}
     <MicFlotante />
     <Overlays />

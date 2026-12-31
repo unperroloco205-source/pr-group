@@ -10,6 +10,8 @@ const igual = (a = '', b = '') => a.trim().toLowerCase() === b.trim().toLowerCas
 /** Lo que se repite de un viaje a otro del mismo cliente. La forma de pago no: un viaje rápido siempre va a su cuenta, salvo que se diga «pagado». */
 const RUTA = ['material', 'origin', 'destination', 'obra', 'operator'] as const;
 /** ¿Hay que saber el precio? A una persona invitada no se le pide: lo pone el dueño. */
+/** Nota que deja quien registra sin poder poner precios, si dijo uno. */
+export const DIJO = /^Dijo que son S\/ (\d+(?:\.\d+)?) por viaje/;
 export const pidePrecio = () => can('precios') && !esMiembro();
 
 export const misViajes = async (): Promise<Trip[]> => alive(await db.trips.toArray()).filter(t => canUnit(t.unitId)).sort((a, b) => dtKey(b).localeCompare(dtKey(a)));

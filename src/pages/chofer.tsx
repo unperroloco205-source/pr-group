@@ -10,8 +10,10 @@ import { confirmSave, useSyncState } from '../ui/registro';
 import { addDays, dtKey, fdt, money, num, round2, today } from '../logic/format';
 import { saveTrips, tripTitle } from '../logic/ops';
 import { alCambiarInstalacion, esAndroid, instalada, instalar, puedeInstalar } from '../logic/instalar';
+import { DIJO } from '../logic/rapido';
 import { jornada, precioSugerido, sinPrecioAun, ultimo } from '../logic/seguimiento';
 import type { Acceso } from '../logic/compartir';
+import { AvisosVigentes } from './avisos';
 import { dayLabel, repeatTrip } from './ops';
 import { ViajesRapidos } from './rapidos';
 
@@ -42,6 +44,7 @@ export function ChoferHome() {
       <div><p>{saludo()}</p><h1>{yo.name.split(' ')[0]}</h1></div>
       {units.length === 1 && u && <div className="ch-unit"><b>{u.code}</b>{u.plate && <span>{u.plate}</span>}</div>}
     </header>
+    <AvisosVigentes />
     <Instalar arriba />
     <PillButton icon="dump" onClick={() => go('viajes/nuevo')}>Registrar viaje</PillButton>
     {d.last && <button className="ch-again" data-testid="repeat-last" onClick={() => repeatTrip(d.last!, { client: cn(d.last!.clientId), unit: un(d.last!.unitId) })}>
@@ -99,15 +102,18 @@ export function EquipoHoy() {
 
 /** Pone el precio a un viaje recibido. Si ese cliente ya tiene uno, basta un toque y confirmar. */
 export function PonerPrecio({ t }: { t: Trip }) {
-  const p = useLiveQuery(() => precioSugerido(t), [t.id, t.clientId, t.material]);
+  const usual = useLiveQuery(() => precioSugerido(t), [t.id, t.clientId, t.material]);
   const cn = useClientName();
-  const total = round2((p || 0) * (t.trips || 1));
+  // el precio que la persona dijo al registrar por voz: solo es un dato, lo decide el dueño
+  const dicho = Number(t.notes?.match(DIJO)?.[1]) || 0;
+  const boton = (p: number, voz: boolean) => { const total = round2(p * (t.trips || 1)); return <button className={voz && usual ? 'btn' : 'btn primary'} data-testid={voz ? 'price-said' : 'price-last'} onClick={() => confirmSave({
+    title: 'Poner precio al viaje', rows: [['Cliente', cn(t.clientId)], ['Viaje', tripTitle(t)], ['Fecha y hora', fdt(t.date, t.time)], ['Precio por viaje', money(p)], ['Total', money(total)]],
+    note: 'Se creará su cuenta por cobrar.', done: 'Precio guardado', run: () => saveTrips({ ...t, unitPrice: p, total }, uid()),
+  })}>Poner {money(p)}{voz ? ', lo que dijo' : ''}</button>; };
   return <div className="actions">
-    {!!p && <button className="btn primary" data-testid="price-last" onClick={() => confirmSave({
-      title: 'Poner precio al viaje', rows: [['Cliente', cn(t.clientId)], ['Viaje', tripTitle(t)], ['Fecha y hora', fdt(t.date, t.time)], ['Precio por viaje', money(p)], ['Total', money(total)]],
-      note: 'Se creará su cuenta por cobrar.', done: 'Precio guardado', run: () => saveTrips({ ...t, unitPrice: p, total }, uid()),
-    })}>Poner {money(p)}</button>}
-    <button className="btn" onClick={() => go('viajes/' + t.id)}>{p ? 'Otro precio' : 'Poner precio'}</button>
+    {!!usual && boton(usual, false)}
+    {!!dicho && dicho !== usual && boton(dicho, true)}
+    <button className="btn" onClick={() => go('viajes/' + t.id)}>{usual || dicho ? 'Otro precio' : 'Poner precio'}</button>
   </div>;
 }
 

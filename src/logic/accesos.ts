@@ -150,7 +150,7 @@ export async function sincronizarMiembro(F: any, fs: any, cuenta: string, bajarA
   }
   let up = 0, down = 0;
   // ---------- enviar ----------
-  for (const t of ['clients', 'attachments', 'trips', 'fuel', 'expenses', 'hourlogs', 'checklists', 'incidents', 'maintenance'] as DataTable[]) for (const r of await db.table(t).where('sync').equals('pendiente').toArray() as any[]) {
+  for (const t of ['clients', 'attachments', 'trips', 'fuel', 'expenses', 'hourlogs', 'checklists', 'incidents', 'maintenance', 'lecturas'] as DataTable[]) for (const r of await db.table(t).where('sync').equals('pendiente').toArray() as any[]) {
     try {
       const data: any = { t, j: JSON.stringify(strip(r)), u: r.updatedAt || 0, srv: F.serverTimestamp() };
       if (t === 'attachments') {
@@ -180,7 +180,9 @@ export async function sincronizarMiembro(F: any, fs: any, cuenta: string, bajarA
         if (!DATA_TABLES.includes(x.t) || d.id === yo.acceso) continue;
         const { parts: _p, ...row } = JSON.parse(x.j); const cur: any = await db.table(x.t).get(d.id);
         // lo que aún no se envía no se pisa; un repaso de algo ya visto tampoco pisa lo más nuevo
-        if (cur?.sync === 'pendiente' || (cur && (x.srv?.toMillis?.() || 0) <= from && (cur.updatedAt || 0) >= (row.updatedAt || 0))) continue;
+        if (cur?.sync === 'pendiente' || (cur && (x.srv?.toMillis?.() || 0) <= from && (cur.updatedAt || 0) > (row.updatedAt || 0))) continue;
+        // misma edición con otro contenido: cambió lo que puede ver (por ejemplo, ya no ve precios). Eso siempre se aplica
+        if (cur && (x.t !== 'attachments' || cur.blob) && canon(strip(cur)) === canon(row)) continue;
         const blob = cur?.blob || fotos.get(d.id);
         if (x.t === 'attachments' && !blob) continue;
         await db.table(x.t).put({ ...row, ...(blob ? { blob } : {}), sync: 'sincronizado' }); down++;

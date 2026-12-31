@@ -17,7 +17,8 @@ export const setMiembro = (m: Miembro | null) => { if (m) localStorage.setItem(K
 export const REGISTRA: Partial<Record<Perm, DataTable[]>> = {
   viajes: ['trips', 'clients'], combustible: ['fuel'], misgastos: ['expenses'], horometro: ['hourlogs'], checklist: ['checklists', 'incidents'], mantenimiento: ['maintenance'],
 };
-export const registra = (perms: Perm[], t: string) => perms.some(p => REGISTRA[p]?.includes(t as DataTable))
+/** Marcar un aviso como leído lo puede hacer cualquiera, tenga el permiso que tenga. */
+export const registra = (perms: Perm[], t: string) => t === 'lecturas' || perms.some(p => REGISTRA[p]?.includes(t as DataTable))
   || (t === 'attachments' && perms.some(p => ['combustible', 'misgastos', 'checklist', 'mantenimiento'].includes(p)));
 
 /** Permisos que se pueden dar a una persona invitada. Usuarios, configuración, copias y papelera son siempre del dueño. */

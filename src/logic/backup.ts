@@ -53,7 +53,7 @@ export async function readBackup(file: Blob): Promise<BackupSummary> {
   const data: Record<string, any[]> = {};
   for (const t of [...DATA_TABLES, 'settings', 'audit']) {
     // las copias hechas antes de que existiera esta tabla no la traen
-    const rows = json.data[t] ?? (t === 'conflicts' ? [] : undefined);
+    const rows = json.data[t] ?? (['conflicts', 'avisos', 'lecturas'].includes(t) ? [] : undefined);
     const key = t === 'settings' ? 'key' : 'id';
     if (!Array.isArray(rows) || rows.some(r => !r || typeof r !== 'object' || typeof r[key] !== 'string' || !r[key])) throw new Error(BAD);
     data[t] = rows;

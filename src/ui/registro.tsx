@@ -170,7 +170,7 @@ export function PendingOperations({ onClose }: { onClose: () => void }) {
     drafts: (await db.drafts.orderBy('at').reverse().toArray()).filter(x => x.userId === session.user?.id),
   }), [session.user?.id]);
   if (!d) return null;
-  const label = (t: string, r: any) => t === 'trips' ? tripTitle(r) : t === 'payments' ? r.method : r.description || r.title || r.number || r.name || r.code || (r.value ? `${r.value} h` : '') || r.type || '';
+  const label = (t: string, r: any) => t === 'trips' ? tripTitle(r) : t === 'payments' ? r.method : r.description || r.title || r.text || r.number || r.name || r.code || (r.value ? `${r.value} h` : '') || r.type || '';
   const sub = (r: any) => [r.deletedAt ? 'Eliminado' : '', r.clientId && cn(r.clientId), r.unitId && un(r.unitId), can('precios') && (r.total ?? r.amount ?? r.cost) ? money(r.total ?? r.amount ?? r.cost) : '', fdatetime(r.updatedAt)].filter(Boolean).join(' · ');
   const head: [string, string] = !navigator.onLine ? ['Sin Internet', 'Puedes seguir trabajando. Todo queda guardado en este equipo y se envía solo cuando vuelva la señal.']
     : !s.email ? ['Este equipo no está conectado a la nube', 'Tus registros están guardados solo aquí. Conéctalo para verlos también en tus otros equipos.']

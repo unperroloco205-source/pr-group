@@ -1,8 +1,8 @@
 /* Registrar por voz: botones grandes, sin animaciones pesadas (el celular del chofer es modesto). */
-.mic-fab { position: fixed; z-index: 40; right: 16px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 60px; height: 60px; padding: 0; border-radius: 50%; border: 2px solid var(--gold); background: #1b1d21; color: var(--gold); display: grid; place-items: center; box-shadow: 0 6px 18px #0006; }
+.mic-fab { position: fixed; z-index: 40; right: 10px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 56px; height: 56px; padding: 0; border-radius: 50%; border: 2px solid var(--gold); background: #1b1d21; color: var(--gold); display: grid; place-items: center; box-shadow: 0 6px 18px #0006; }
 .mic-fab:active { transform: scale(.95); } .mic-fab:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
-/* en los formularios sube para no tapar «Guardar» */
-.app:has(.sticky-actions) .mic-fab { bottom: calc(186px + env(safe-area-inset-bottom)); }
+/* en los formularios y en el Asistente sube para no tapar el botón */
+.app:has(.sticky-actions) .mic-fab, .app:has(.chat-in) .mic-fab { bottom: calc(186px + env(safe-area-inset-bottom)); }
 .voz { display: grid; gap: 12px; padding-top: 6px; }
 .voz-mic { display: grid; justify-items: center; gap: 8px; border: 0; background: none; color: var(--ink); padding: 4px; }
 .voz-mic > span { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--gold-ink); }
@@ -31,3 +31,6 @@
 .rapido-botones b { font-family: var(--head); font-size: 25px; line-height: 1.1; } .rapido-botones span { font-size: 13px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rapido-botones .otra { background: var(--soft); color: var(--ink); } .rapido-botones button:disabled { opacity: .5; }
 .boton-ed { display: flex; align-items: flex-end; gap: 8px; } .boton-ed label { display: grid; gap: 2px; min-width: 0; } .boton-ed label:not(.grow) { flex: 0 0 68px; } .boton-ed small { color: var(--muted); } .boton-ed :is(input, select) { width: 100%; min-width: 0; }
+
+/* deja sitio al final de la página: nada queda siempre debajo del micrófono */
+.app:has(.mic-fab) { padding-bottom: calc(168px + env(safe-area-inset-bottom)); }

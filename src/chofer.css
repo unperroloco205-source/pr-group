@@ -11,7 +11,7 @@
 .ch-hint { border-color: var(--line); min-height: 60px; } .ch-hint svg { flex: none; color: var(--gold-t); }
 .ch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ch-grid button { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 92px; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); text-align: left; }
-.ch-grid svg { color: var(--gold-t); } .ch-grid b { font-size: 16px; }
+.ch-grid svg { color: var(--gold-t); } .ch-grid b { font-size: 15px; }
 .ch-grid button:only-child { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-start; min-height: 64px; }
 :is(.ch-again, .ch-hint, .ch-grid button):active { opacity: .75; } :is(.ch-again, .ch-hint, .ch-grid button, .day-line button):focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .ch-day { margin: 0; } .ch-day h2 { margin: 0; } .ch-day .rec-state { flex: none; align-self: center; }
@@ -29,3 +29,11 @@
 /* formulario del chofer: botones grandes y siempre a la vista */
 .form.simple .sticky-actions .btn { min-height: 54px; } .form.simple .sticky-actions .grow { display: none; } .form.simple .sticky-actions .btn.primary { flex: 1; font-size: 18px; }
 .form.simple .chips.mat button { min-height: 48px; } .form.simple .stepper button { min-height: 56px; }
+
+/* avisos del creador */
+.aviso p, .aviso-text, .aviso-win p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; } .aviso h3 { margin: 0 0 4px; overflow-wrap: anywhere; } .aviso p { line-height: 1.45; } .aviso small { color: var(--muted); font-size: 14px; } .aviso > small { display: block; margin-top: 6px; }
+.aviso-card { border: 1.5px solid var(--gold); } .chofer .aviso-card { margin: 0; } .aviso-card .aviso + .aviso { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.card.aviso .actions { margin-top: 10px; } .aviso-lect { margin: 10px 0; } .aviso-lect summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 650; color: var(--gold-t); } .aviso-lect ul { list-style: none; margin: 0; padding: 0; } .aviso-lect li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.aviso-bg { align-items: center; padding: 16px; } .sheet.aviso-win { border-radius: 20px; max-width: 460px; padding: 20px; border: 1.5px solid var(--gold); max-height: 88dvh; } .sheet.aviso-win.urgente { border-color: #e5484d; } .aviso-win::before { display: none; }
+.aviso-top { display: flex; align-items: center; gap: 12px; color: var(--muted); } .aviso-top .grow { flex: 1; } .aviso-top small { display: block; } .aviso-top .ic { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--gold-ink); }
+.aviso-win h2 { margin: 14px 0 8px; font-size: 25px; line-height: 1.2; overflow-wrap: anywhere; } .aviso-win p { font-size: 18px; line-height: 1.5; margin-bottom: 12px; } .aviso-win .btn { margin-top: 18px; min-height: 54px; font-size: 18px; }

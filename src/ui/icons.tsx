@@ -19,6 +19,7 @@ const P: Record<string, string> = {
   receipt: 'M5 2v20l3-2 2 2 2-2 2 2 2-2 3 2V2l-3 2-2-2-2 2-2-2-2 2ZM9 8h6M9 12h6M9 16h4',
   chart: 'M3 3v18h18M7 15l4-4 3 3 5-6',
   calendar: 'M3 5h18v16H3ZM3 10h18M8 3v4M16 3v4',
+  megaphone: 'M3 10v4h4l9 5V5L7 10ZM19 9a4 4 0 0 1 0 6M7 14l1.5 6H11l-1-4.5',
   bell: 'M6 16V11a6 6 0 0 1 12 0v5l2 2H4ZM10 21h4',
   check: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',
   alert: 'M12 3 2 20h20ZM12 10v4M12 17h.01',
