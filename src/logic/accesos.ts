@@ -180,7 +180,9 @@ export async function sincronizarMiembro(F: any, fs: any, cuenta: string, bajarA
         if (!DATA_TABLES.includes(x.t) || d.id === yo.acceso) continue;
         const { parts: _p, ...row } = JSON.parse(x.j); const cur: any = await db.table(x.t).get(d.id);
         // lo que aún no se envía no se pisa; un repaso de algo ya visto tampoco pisa lo más nuevo
-        if (cur?.sync === 'pendiente' || (cur && (x.srv?.toMillis?.() || 0) <= from && (cur.updatedAt || 0) >= (row.updatedAt || 0))) continue;
+        if (cur?.sync === 'pendiente' || (cur && (x.srv?.toMillis?.() || 0) <= from && (cur.updatedAt || 0) > (row.updatedAt || 0))) continue;
+        // misma edición con otro contenido: cambió lo que puede ver (por ejemplo, ya no ve precios). Eso siempre se aplica
+        if (cur && (x.t !== 'attachments' || cur.blob) && canon(strip(cur)) === canon(row)) continue;
         const blob = cur?.blob || fotos.get(d.id);
         if (x.t === 'attachments' && !blob) continue;
         await db.table(x.t).put({ ...row, ...(blob ? { blob } : {}), sync: 'sincronizado' }); down++;

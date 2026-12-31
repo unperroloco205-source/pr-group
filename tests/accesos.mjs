@@ -82,6 +82,8 @@ await step('A3', 'Cambiar permisos y quitar el acceso', async () => {
   await P.go('cobranzas'); assert((await P.text()).includes('777.00') && !/Abonar|\+ Deuda/.test(await P.text()), 'Papá debe ver la deuda sin poder cobrarla'); await foto(P, 'papa-cobranzas');
   await P.go('reportes'); assert(!/sin acceso/i.test(await P.text()), 'Papá no ve reportes'); await P.go('viajes/nuevo'); assert(/sin acceso/i.test(await P.text()), 'Papá puede registrar viajes');
   // de «solo mirar todo» a «lo simple»: los importes salen de su celular
+  // caso difícil: el cambio llega con hora igual o anterior a lo último que su celular ya leyó (reloj de la nube, escritura a destiempo)
+  await P.page.evaluate(() => new Promise((res, rej) => { const r = indexedDB.open('prgroup'); r.onerror = rej; r.onsuccess = () => { const tx = r.result.transaction('settings', 'readwrite'), st = tx.objectStore('settings'), q = st.get('bandeja'); q.onsuccess = () => { q.result.value.srv = Date.now() + 30_000; st.put(q.result); }; tx.oncomplete = () => { r.result.close(); res(); }; tx.onerror = rej; }; }));
   await D.go('accesos/' + inv.acceso); await D.page.locator('[data-testid=plan-simple]').click(); await D.page.locator('[data-testid=acc-save]').click(); await D.page.locator('[data-testid=confirm-save]:enabled').click(); await D.page.waitForSelector('.confirm', { state: 'detached' });
   await sync(P); same((await P.all('receivables')).length, 0, 'Deudas en el celular de papá'); assert(!JSON.stringify(await P.all('trips')).includes('777'), 'Sigue teniendo precios');
   // registra algo sin señal, le quitan el acceso: se borra lo de la empresa y no se pierde lo suyo
@@ -136,12 +138,13 @@ await step('A6', 'Paco en un Samsung A01: registra con pocos toques, sin señal,
   // cliente conocido: dos toques y confirmar
   await p.locator('.pill-btn').click(); await p.locator('[data-testid=client-chip]', { hasText: 'CLIENTE QA' }).click(); await sinDesborde(P, 'viaje'); await foto(P, 'paco-viaje'); await P.save();
   // cliente nuevo: solo el nombre, sin otra pantalla de por medio, y queda elegido
-  await P.go('viajes/nuevo'); await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('Constructora El Sol'); same(await p.locator('[data-testid=quick-client] [data-v=empresa]').getAttribute('aria-checked'), 'true', 'Tipo propuesto'); await foto(P, 'paco-cliente');
+  await P.go('viajes/nuevo'); await p.locator('[data-testid=client-chip]', { hasText: 'CLIENTE QA' }).click(); /* se arrepiente: es otro cliente */ await p.locator('[data-testid=new-client]').click(); await p.locator('#qc-name').fill('Constructora El Sol'); same(await p.locator('[data-testid=quick-client] [data-v=empresa]').getAttribute('aria-checked'), 'true', 'Tipo propuesto'); await foto(P, 'paco-cliente');
   await p.locator('[data-testid=qc-save]').click(); await p.waitForSelector('[data-testid=quick-client]', { state: 'detached' }); await foto(P, 'paco-cliente-elegido'); await P.save();
   await P.go('combustible/nuevo'); await P.fill('gallons', 12); await P.fill('hourmeter', 1008); await P.save();
   await P.go('inicio'); await p.locator('[data-testid=repeat-last]').click(); await p.locator('[data-testid=confirm-save]:enabled').click(); await p.waitForSelector('.confirm', { state: 'detached' });
   await p.waitForFunction(() => document.querySelector('[data-testid=my-day]')?.innerText.includes('Hoy: 3 viajes')); assert(/^[45] por enviar/.test(await p.locator('[data-testid=day-sent]').innerText()), 'No dice qué falta enviar'); await foto(P, 'paco-dia');
   await P.ctx.setOffline(false); await sync(P); same(await p.locator('[data-testid=day-sent]').innerText(), 'Todo enviado', 'Estado del día');
+  same((await P.all('trips')).filter(t => t.origin === 'CANTERA').length, 2, 'La ruta de un cliente pasó a otro');
   same([...new Set((await P.all('trips')).filter(t => t.createdBy === inv.acceso).map(t => t.operator))], ['Paco'], 'Chofer del viaje');
   // el dueño
   await D.go('inicio'); await D.sync(); await D.go('inicio'); const card = D.page.locator('[data-testid=team-today]'); await card.waitFor(); assert(/Paco hoy: 3 viajes/.test(await card.innerText()) && /3 sin precio/.test(await card.innerText()), 'Tarjeta: ' + await card.innerText()); await foto(D, 'dueno-inicio');
