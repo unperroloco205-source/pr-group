@@ -8,7 +8,7 @@ import { loadPdf, pdfReady, reportPdf, companyOf, type ReportTable } from '../lo
 import { toCsv, toXlsx } from '../logic/export';
 import { download, shareFile } from '../logic/whatsapp';
 import { Icon } from '../ui/icons';
-import { EXPENSE_CATS } from './fleet';
+import { EXPENSE_CATS } from '../logic/gastos';
 
 const NAMES: [string, string][] = [['resumen', 'Resumen'], ['ingresos', 'Ingresos'], ['cobros', 'Cobros'], ['deudas', 'Deudas'], ['gastos', 'Gastos'], ['combustible', 'Combustible'], ['mantenimientos', 'Mantenimientos'], ['viajes', 'Viajes'], ['horas', 'Horas y costo/hora'], ['clientes', 'Por cliente'], ['alquileres', 'Por alquiler'], ['unidades', 'Por unidad'], ['mensual', 'Utilidad mensual']];
 

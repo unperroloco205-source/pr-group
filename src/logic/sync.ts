@@ -259,7 +259,7 @@ function merge(t: string, mine: any, cloud: any) {
   return { ...win, hourmeter, deviceId: deviceId(), updatedAt: (win.updatedAt || 0) + 1, version: Math.max(mine.version || 0, cloud.version || 0) + 1 };
 }
 const readJSON = (k: string) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
-const SYNC_SETTINGS = ['company'];
+const SYNC_SETTINGS = ['company', 'botonesViaje'];
 
 let running: Promise<void> | null = null;
 let again = false;

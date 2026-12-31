@@ -28,7 +28,7 @@ function crud(id: string | undefined, sub: string | undefined, List: () => React
 
 const PERM: Record<string, Perm> = {
   viajes: 'viajes', alquileres: 'alquileres', clientes: 'clientes', cotizaciones: 'cotizaciones', cobranzas: 'cobranzas',
-  gastos: 'gastos', combustible: 'combustible', mantenimiento: 'mantenimiento', planes: 'mantenimiento', horometro: 'horometro',
+  gastos: 'gastos', 'mis-gastos': 'misgastos', combustible: 'combustible', mantenimiento: 'mantenimiento', planes: 'mantenimiento', horometro: 'horometro',
   documentos: 'documentos', checklist: 'checklist', incidencias: 'checklist', reportes: 'reportes', usuarios: 'usuarios',
   configuracion: 'config', papelera: 'config', historial: 'config', copias: 'copias', nube: 'copias', accesos: 'usuarios',
 };
@@ -68,6 +68,7 @@ export function Router({ route }: { route: string[] }) {
     case 'planes': return crud(a, b, MaintList, PlanForm);
     case 'horometro': return crud(a, b, HourList, HourForm);
     case 'gastos': return crud(a, b, ExpenseList, ExpenseForm);
+    case 'mis-gastos': return crud(a, b, ExpenseList, ExpenseForm);
     case 'documentos': return crud(a, b, DocList, DocForm);
     case 'checklist': return crud(a, b, ChecklistList, ChecklistForm);
     case 'incidencias': return crud(a, b, IncidentList, IncidentForm);

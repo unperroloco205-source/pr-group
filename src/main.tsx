@@ -13,6 +13,7 @@ import './styles.css';
 import './registro.css';
 import './viajes.css';
 import './chofer.css';
+import './voz.css';
 import { applyTheme } from './ui/theme';
 import { escucharInstalacion } from './logic/instalar';
 

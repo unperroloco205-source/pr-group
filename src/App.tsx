@@ -11,6 +11,7 @@ import { today } from './logic/format';
 import { isDark, setTheme } from './ui/theme';
 import { COMPANY_FULL, Icon, Logo, LogoFull } from './ui/icons';
 import { QuickAdd } from './pages/home';
+import { MicFlotante } from './pages/voz';
 import { LockPicture } from './ui/cover';
 import { SyncPanel } from './pages/sync';
 import { OfflineIndicator } from './ui/registro';
@@ -156,7 +157,7 @@ const NAV = [
 const SECTION: Record<string, string> = {
   viajes: 'inicio', alquileres: 'inicio', cotizaciones: 'inicio', clientes: 'inicio', operaciones: 'inicio', asistente: 'inicio',
   unidades: 'flota', combustible: 'flota', mantenimiento: 'flota', planes: 'flota', horometro: 'flota', documentos: 'flota', checklist: 'flota', incidencias: 'flota',
-  gastos: 'mas', nube: 'mas', reportes: 'mas', seguimiento: 'inicio', accesos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
+  'mis-gastos': 'inicio', gastos: 'mas', nube: 'mas', reportes: 'mas', seguimiento: 'inicio', accesos: 'mas', 'mi-acceso': 'mas', notificaciones: 'mas', calendario: 'mas', copias: 'mas', usuarios: 'mas', configuracion: 'mas', papelera: 'mas', historial: 'mas', ayuda: 'mas',
 };
 
 export default function App() {
@@ -213,6 +214,7 @@ export default function App() {
         : <button key={n.k} className={sec === n.k ? 'on' : ''} onClick={() => go(n.k)}><Icon n={n.i} s={24} /><span>{n.l}</span></button>)}
     </nav>
     {quick && <QuickAdd onClose={() => setQuick(false)} />}
+    <MicFlotante />
     <Overlays />
     {!esMiembro() && can('viajes') && <AvisoRegistros />}
     <span hidden data-today={today()} />

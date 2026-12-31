@@ -51,7 +51,7 @@ export function TripCard({ r, st, client, phone, unit, company, onRepeat, repeat
     </button>
     <footer>
       {can('precios') ? <b className="tcard-total">{sinCobro(r) ? 'Sin precio' : money(r.total)}{owes && pay.paid > 0 && <small>Falta {money(pay.balance)}</small>}</b> : <span className="grow" />}
-      {canWrite('viajes') && <button className="round" aria-label="Repetir viaje" title="Repetir viaje" data-testid={repeatId} onClick={onRepeat}><Icon n="repeat" s={20} /></button>}
+      {canWrite('viajes') && <button className="btn more-trip" aria-label="Agregar otro viaje igual" data-testid={repeatId} onClick={onRepeat}>+1 viaje</button>}
       {(phone || !esMiembro()) && <WaButton className="round wa" label="" ariaLabel="Enviar por WhatsApp" number={phone} text={tripMessage(r, client, company, owes ? pay.balance : 0, can('precios'))} />}
       {owes && canWrite('cobranzas') && <button className="btn primary" onClick={() => go(`cobranzas/${r.receivableId}/abonar`)}>Cobrar</button>}
     </footer>

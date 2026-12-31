@@ -12,6 +12,7 @@ import { repeatTrip, viajesSinPrecio } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
 import { docAlerts, maintAlerts } from '../logic/ops';
 import { EquipoHoy } from './chofer';
+import { ViajesRapidos } from './rapidos';
 import { buildReports, loadAll } from '../logic/reports';
 
 type Tile = [path: string, label: string, icon: string, perm?: any, color?: string];
@@ -111,6 +112,7 @@ export function Dashboard() {
       </div>
     </section>
     {canWrite('viajes') && <PillButton icon="dump" onClick={() => go('viajes/nuevo')}>Nuevo viaje</PillButton>}
+    <ViajesRapidos />
     {!esMiembro() && can('viajes') && <EquipoHoy />}
     {d.sinPrecio > 0 && <button className="card today-card" onClick={() => go('viajes/sin-precio')} data-testid="sin-precio">
       <span className="ic"><Icon n="money" s={24} /></span>

@@ -54,6 +54,8 @@ jobs:
         run: npm run test:registro
       - name: Pruebas de accesos limitados y reglas de la nube
         run: npm run test:accesos
+      - name: Pruebas de voz y viajes rápidos
+        run: npm run test:voz
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

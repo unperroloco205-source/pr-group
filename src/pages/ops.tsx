@@ -41,6 +41,7 @@ const clientSchema: Fd[] = [
   { k: 'kind', l: 'Tipo de cliente', t: 'seg', o: [['persona', 'Persona'], ['empresa', 'Empresa']] },
   { k: 'ruc', l: 'RUC / DNI', hint: f => !f.ruc ? '' : f.ruc.length === 11 ? (validRuc(f.ruc) ? 'RUC válido' : 'RUC con dígito verificador incorrecto') : f.ruc.length === 8 ? 'DNI' : 'El RUC tiene 11 dígitos' },
   { k: 'whatsapp', l: 'WhatsApp', t: 'tel', ph: '9XXXXXXXX' },
+  { k: 'rate', l: 'Tarifa por viaje (S/)', t: 'number', perm: 'precios', hint: 'Se usa en los viajes por voz y en los botones rápidos' },
   { k: 'phone', l: 'Teléfono', t: 'tel', adv: true },
   { k: 'email', l: 'Correo', t: 'email', adv: true },
   { k: 'contact', l: 'Persona de contacto', adv: true },
@@ -87,15 +88,21 @@ function useOpsRows<T extends Trip | Rental>(table: 'trips' | 'rentals') {
 const WD = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 export const dayLabel = (d: string) => d === today() ? 'Hoy' : d === addDays(today(), -1) ? 'Ayer' : `${WD[new Date(d + 'T12:00').getDay()]} ${fdate(d)}`;
 
-/** «Repetir viaje»: registra otro viaje igual (mismo cliente, unidad, ruta, material y precio) con la fecha y hora de ahora. */
-export async function repeatTrip(t: Trip, names: { client: string; unit: string }) {
-  const rec: any = sinPrecio({ ...pick(t), ...(esMiembro() && session.user ? { operator: session.user.name } : {}), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes });
-  const opId = uid();
-  const r = await confirmSave({
-    title: '¿Registrar otro viaje igual, ahora?', ok: 'Sí, repetir', run: () => saveTrips(rec, opId),
-    rows: [['Cliente', names.client], ['Fecha y hora', fdt(rec.date, rec.time)], ['Unidad', names.unit], ...(await previewRows(tripForm(), rec)).filter(([l]) => !['Cliente', 'Fecha', 'Hora', 'Unidad'].includes(l))],
-    done: s => s.length > 1 ? `${s.length} viajes repetidos y guardados por separado` : 'Viaje repetido y guardado',
+/** Viajes iguales en una sola tarjeta: se ve qué se guarda y con − y + se elige cuántos. */
+export async function confirmTrips(rec: any, names: { client: string; unit: string }, x: { title: string; warn?: string[]; done?: string }) {
+  const n0 = Math.max(1, Number(rec.trips) || 1), price = Number(rec.unitPrice) || round2((Number(rec.total) || 0) / n0);
+  const base = sinPrecio({ ...rec, unitPrice: price }), ve = can('precios') && !esMiembro(), opId = uid();
+  return confirmSave<Trip[]>({
+    title: x.title, warn: x.warn,
+    rows: [['Cliente', names.client], ['Fecha y hora', fdt(rec.date, rec.time)], ['Unidad', names.unit], ...(await previewRows(tripForm(), base)).filter(([l]) => !['Cliente', 'Fecha', 'Hora', 'Unidad', 'N° de viajes', 'Total'].includes(l))],
+    count: { n: n0, label: '¿Cuántos viajes?', rows: n => ve && price ? [['Total', money(round2(price * n))]] : [], ok: n => n > 1 ? `Guardar ${n} viajes` : 'Guardar viaje' },
+    run: n => saveTrips(sinPrecio({ ...base, trips: n, total: round2(price * n) }), opId),
+    done: s => s.length > 1 ? `${s.length} viajes guardados por separado` : x.done || 'Viaje guardado',
   });
+}
+/** «+1 viaje»: registra otro viaje igual (mismo cliente, unidad, ruta, material y precio) con la fecha y hora de ahora. */
+export async function repeatTrip(t: Trip, names: { client: string; unit: string }) {
+  const r = await confirmTrips({ ...pick(t), ...(esMiembro() && session.user ? { operator: session.user.name } : {}), trips: t.trips, quantity: t.quantity, date: today(), time: nowTime(), total: t.total, notes: t.notes }, names, { title: '¿Registrar otro viaje igual?', done: 'Viaje repetido y guardado' });
   return r ? r.value[0] : null;
 }
 
@@ -289,7 +296,7 @@ export const tripSchema: Fd[] = [
 const tripForm = () => esMiembro() ? tripSchema.filter(d => d.perm !== 'precios').map(d => d.k === 'trips' ? { ...d, hint: '' } : d) : tripSchema;
 
 const ROUTE_KEYS = ['clientId', 'unitId', 'material', 'origin', 'destination', 'unitPrice', 'payMode', 'obra', 'operator'] as const;
-const pick = (t: any) => Object.fromEntries(ROUTE_KEYS.filter(k => t[k] !== undefined && t[k] !== '').map(k => [k, t[k]]));
+export const pick = (t: any) => Object.fromEntries(ROUTE_KEYS.filter(k => t[k] !== undefined && t[k] !== '').map(k => [k, t[k]]));
 
 /** Viajes frecuentes: combinaciones distintas de cliente + ruta + material, las más recientes primero. */
 function useFrequent() {
@@ -318,9 +325,10 @@ export function QuickTripForm({ id, prefill }: { id?: string; prefill?: any }) {
         setTimeout(() => setLastClient(f.clientId));
         const last = freq.byClient(f.clientId);
         if (last) for (const k of ROUTE_KEYS) if (k !== 'clientId' && (f[k] === undefined || f[k] === '' || f[k] === 0 || k === 'unitPrice' && !Number(f.unitPrice) || k === 'material' && f.material === 'Desmonte' && last.material)) c[k] = (last as any)[k];
-        const obra = clients.find(x => x.id === f.clientId)?.obra;
+        const cli = clients.find(x => x.id === f.clientId), obra = cli?.obra;
+        if (cli?.rate && !Number(f.unitPrice)) c.unitPrice = cli.rate;
         if (obra && !f.obra && !c.obra) c.obra = obra;
-        if (last) c.total = round2((Number(f.trips) || 0) * (Number(c.unitPrice ?? f.unitPrice) || 0));
+        if (last || c.unitPrice) c.total = round2((Number(f.trips) || 0) * (Number(c.unitPrice ?? f.unitPrice) || 0));
       }
       return c;
     }}

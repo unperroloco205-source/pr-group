@@ -20,8 +20,10 @@ export type PreviewRow = [label: string, value: ReactNode, before?: ReactNode];
 export interface SavePlan<T> {
   title: string; rows: PreviewRow[]; warn?: string[]; note?: string;
   /** texto del botón de confirmar */ ok?: string;
+  /** cuántos iguales se registran de una vez: agrega − y + a la tarjeta y las filas que cambian con el número */
+  count?: { n: number; label: string; rows?: (n: number) => PreviewRow[]; ok?: (n: number) => string };
   /** guarda de verdad; si falla, el formulario sigue abierto con todo lo escrito */
-  run: () => Promise<T>;
+  run: (n: number) => Promise<T>;
   /** aviso final: «Viaje guardado» */ done: string | ((r: T) => string);
 }
 let openPlan: (p: SavePlan<any>, res: (r: { value: any } | null) => void) => void = (_p, res) => res(null);
@@ -29,7 +31,7 @@ let openPlan: (p: SavePlan<any>, res: (r: { value: any } | null) => void) => voi
 export const confirmSave = <T,>(p: SavePlan<T>): Promise<{ value: T } | null> => new Promise(res => openPlan(p, res));
 
 /** Guarda sin otra pantalla, cuando la propia hoja ya muestra todo lo que se va a guardar y no hay avisos. El resultado se informa igual. */
-export async function saveNow<T>(p: Pick<SavePlan<T>, 'run' | 'done'>): Promise<{ value: T }> {
+export async function saveNow<T>(p: { run: () => Promise<T>; done: SavePlan<T>['done'] }): Promise<{ value: T }> {
   const t0 = Date.now(), value = await p.run(), refs = await savedSince(t0);
   toast(<SavedResult msg={typeof p.done === 'string' ? p.done : p.done(value)} refs={refs} />, 'ok', 3500);
   return { value };
@@ -40,9 +42,10 @@ export function SaveConfirmation() {
   const [phase, setPhase] = useState<'revisar' | 'guardando'>('revisar');
   const [err, setErr] = useState('');
   const [armed, setArmed] = useState(false);
+  const [n, setN] = useState(1);
   const box = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
-  useEffect(() => { openPlan = (p, res) => { busy.current = false; setErr(''); setPhase('revisar'); setS({ p, res }); }; }, []);
+  useEffect(() => { openPlan = (p, res) => { busy.current = false; setErr(''); setPhase('revisar'); setN(p.count?.n || 1); setS({ p, res }); }; }, []);
   // un doble toque en «Guardar» no debe confirmar sin querer: el botón se activa un instante después
   useEffect(() => { if (!s) return; setArmed(false); box.current?.focus(); const t = setTimeout(() => setArmed(true), 400); return () => clearTimeout(t); }, [s]);
   if (!s) return null;
@@ -53,7 +56,7 @@ export function SaveConfirmation() {
     busy.current = true; setPhase('guardando'); setErr('');
     const t0 = Date.now();
     try {
-      const value = await p.run();
+      const value = await p.run(n);
       const refs = await savedSince(t0);
       setS(null); res({ value });
       toast(<SavedResult msg={typeof p.done === 'string' ? p.done : p.done(value)} refs={refs} />, 'ok', esMiembro() ? 4500 : 8000); // en la pantalla chica del chofer tapa el botón de guardar
@@ -65,12 +68,16 @@ export function SaveConfirmation() {
       <span className="rec-state wait">Pendiente de confirmación</span>
       <h2>{p.title}</h2>
       {!!p.warn?.length && <ul className="confirm-warn" data-testid="confirm-warn">{p.warn.map(w => <li key={w}>{w}</li>)}</ul>}
-      <dl className="confirm-rows" data-testid="confirm-rows">{p.rows.map(([l, v, b]) => <div key={l}><dt>{l}</dt><dd>{b !== undefined && <s>{b}</s>}{v}</dd></div>)}</dl>
+      <dl className="confirm-rows" data-testid="confirm-rows">{[...p.rows, ...(p.count?.rows?.(n) || [])].map(([l, v, b]) => <div key={l}><dt>{l}</dt><dd>{b !== undefined && <s>{b}</s>}{v}</dd></div>)}</dl>
+      {p.count && <div className="confirm-count"><span>{p.count.label}</span><div className="stepper">
+        <button type="button" aria-label="Quitar uno" disabled={n < 2 || phase === 'guardando'} onClick={() => setN(n - 1)}>−</button>
+        <output data-testid="confirm-count" aria-live="polite">{n}</output>
+        <button type="button" aria-label="Agregar uno" data-testid="count-more" disabled={n >= 30 || phase === 'guardando'} onClick={() => setN(n + 1)}>+</button></div></div>}
       {p.note && <p className="muted small">{p.note}</p>}
       {err && <p className="confirm-err" role="alert">No se guardó. {err}</p>}
       <div className="row confirm-actions">
         <button type="button" className="btn" onClick={close} disabled={phase === 'guardando'} data-testid="confirm-edit">Editar</button>
-        <button type="button" className="btn primary grow" onClick={confirm} disabled={!armed || phase === 'guardando'} data-testid="confirm-save">{phase === 'guardando' ? 'Guardando…' : p.ok || 'Confirmar y guardar'}</button>
+        <button type="button" className="btn primary grow" onClick={confirm} disabled={!armed || phase === 'guardando'} data-testid="confirm-save">{phase === 'guardando' ? 'Guardando…' : p.count?.ok?.(n) || p.ok || 'Confirmar y guardar'}</button>
       </div>
     </div>
   </div>;

@@ -13,13 +13,14 @@ import { alCambiarInstalacion, esAndroid, instalada, instalar, puedeInstalar } f
 import { jornada, precioSugerido, sinPrecioAun, ultimo } from '../logic/seguimiento';
 import type { Acceso } from '../logic/compartir';
 import { dayLabel, repeatTrip } from './ops';
+import { ViajesRapidos } from './rapidos';
 
 const saludo = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; };
 
 // ================= CHOFER: INICIO =================
 const REGISTROS: [path: string, label: string, icon: string, perm: any][] = [
   ['combustible/nuevo', 'Combustible', 'fuel', 'combustible'], ['horometro/nuevo', 'Horómetro', 'gauge', 'horometro'],
-  ['checklist/nuevo', 'Checklist', 'check', 'checklist'], ['mantenimiento/nuevo', 'Mantenimiento', 'wrench', 'mantenimiento'],
+  ['mis-gastos/nuevo', 'Gasto', 'receipt', 'misgastos'], ['checklist/nuevo', 'Checklist', 'check', 'checklist'], ['mantenimiento/nuevo', 'Mantenimiento', 'wrench', 'mantenimiento'],
 ];
 
 export function ChoferHome() {
@@ -47,6 +48,7 @@ export function ChoferHome() {
       <span className="ic"><Icon n="repeat" s={24} /></span>
       <span><b>Otro viaje igual</b><small>{[cn(d.last.clientId), tripTitle(d.last), d.last.destination].filter(Boolean).join(' · ')}</small></span>
     </button>}
+    <ViajesRapidos />
     {canWrite('horometro') && !d.lecturas && <button className="ch-hint" data-testid="start-day" onClick={() => go('horometro/nuevo')}><Icon n="gauge" s={22} /><span><b>Empieza tu día</b><small>Anota el horómetro antes de salir</small></span><span className="chev">›</span></button>}
     <div className="ch-grid">{REGISTROS.filter(r => canWrite(r[3])).map(([p, l, i]) => <button key={p} onClick={() => go(p)}><Icon n={i} s={28} /><b>{l}</b></button>)}</div>
     <section className="card ch-day" data-testid="my-day">
@@ -142,11 +144,11 @@ export function AvisoRegistros() {
   const nuevo = useLiveQuery(async () => {
     const quien = new Map((await getSetting<Acceso[]>('accesos', [])).map(a => [a.id, a.nombre]));
     if (!quien.size) return null;
-    const x = await db.audit.orderBy('at').reverse().filter(r => !!r.userId && quien.has(r.userId) && r.action === 'crear' && ['trips', 'fuel', 'incidents', 'maintenance', 'checklists'].includes(r.table)).first();
+    const x = await db.audit.orderBy('at').reverse().filter(r => !!r.userId && quien.has(r.userId) && r.action === 'crear' && ['trips', 'fuel', 'expenses', 'incidents', 'maintenance', 'checklists'].includes(r.table)).first();
     return x ? { at: x.at, quien: quien.get(x.userId!)!, t: x.table } : null;
   }, []);
   const [desde] = useState(() => Date.now());
   useEffect(() => { if (nuevo && nuevo.at > desde) toast(`${nuevo.quien} registró ${QUE[nuevo.t]}`, 'ok', 5000); }, [nuevo?.at, desde]);
   return null;
 }
-const QUE: Record<string, string> = { trips: 'un viaje', fuel: 'combustible', incidents: 'una falla', maintenance: 'un mantenimiento', checklists: 'el checklist' };
+const QUE: Record<string, string> = { trips: 'un viaje', fuel: 'combustible', expenses: 'un gasto', incidents: 'una falla', maintenance: 'un mantenimiento', checklists: 'el checklist' };

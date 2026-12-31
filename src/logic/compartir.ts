@@ -7,6 +7,7 @@ import { db, strip, type DataTable, type Perm } from '../db';
 import { baseOf, deviceId, diff, stamp, uid } from '../data';
 import { addDays, round2, today } from './format';
 import { completar } from './miembro';
+import { EXPENSE_CATS } from './gastos';
 import { hourmeterAfter, readingOf, READING_SOURCE, type ReadingTable } from './ops';
 
 export interface Acceso {
@@ -23,6 +24,8 @@ const DINERO: Record<string, string[]> = {
 };
 /** Valores que las listas suman: van en cero en vez de faltar. */
 const CERO = new Set(['unitPrice', 'total', 'cost']);
+/** La tarifa del cliente es un precio: solo la recibe quien puede verlos. */
+const sinTarifa = (c: any, p: Set<Perm>) => { if (!p.has('precios')) delete c.rate; return c; };
 const vivos = (rows: any[] = []) => rows.filter(r => !r.deletedAt);
 
 export function proyectar(a: Acceso, d: Record<string, any[]>, hoy = today()): Map<string, Compartido> {
@@ -55,10 +58,12 @@ export function proyectar(a: Acceso, d: Record<string, any[]>, hoy = today()): M
   if (p.has('documentos')) add('docs');
   if (p.has('alquileres')) add('rentals');
   if (p.has('gastos')) add('expenses');
+  // con «Gastos que paga» vuelve solo lo que esa persona anotó, nunca los demás gastos
+  else if (p.has('misgastos')) for (const r of vivos(d.expenses)) if (r.createdBy === a.id && suya(r) && r.date >= desde) { const row = strip(r); delete row.env; for (const f of r.attachmentIds || []) files.add(f); put('expenses', row); }
   if (p.has('cobranzas')) { add('receivables'); add('payments'); }
   // con una unidad asignada, lo general de la empresa no se comparte (suya() ya lo dejó fuera)
   if (p.has('viajes') || p.has('clientes') || p.has('cobranzas') || todo)
-    for (const c of vivos(d.clients)) put('clients', p.has('clientes') ? strip(c) : { id: c.id, name: c.name, kind: c.kind, obra: c.obra, createdAt: c.createdAt, updatedAt: c.updatedAt, createdBy: c.createdBy, updatedBy: c.updatedBy, version: c.version });
+    for (const c of vivos(d.clients)) put('clients', p.has('clientes') ? sinTarifa(strip(c), p) : { id: c.id, name: c.name, kind: c.kind, obra: c.obra, createdAt: c.createdAt, updatedAt: c.updatedAt, createdBy: c.createdBy, updatedBy: c.updatedBy, version: c.version });
   // nombres, para «Registrado por …». Sin PIN ni permisos, e inactivos: no sirven para entrar
   const autores = new Set([...out.values()].flatMap(x => [x.row.createdBy, x.row.updatedBy]));
   for (const u of d.users || []) if (u.id !== a.id && autores.has(u.id)) put('users', { id: u.id, name: u.name, role: 'operador', perms: [], unitIds: [], active: false, pinHash: '', salt: '', createdAt: u.createdAt, updatedAt: u.updatedAt });
@@ -75,6 +80,7 @@ const CAMPOS: Record<string, Record<string, Tipo>> = {
   trips: { date: 'd', time: 'h', unitId: 'i', clientId: 'i', obra: 's', origin: 's', destination: 's', material: 's', trips: 'n', quantity: 'n', qtyUnit: 's', operator: 's', hourStart: 'n', hourEnd: 'n', notes: 'l' },
   clients: { name: 's', kind: ['persona', 'empresa'], obra: 's', ruc: 's', phone: 's', whatsapp: 's', address: 's', contact: 's', notes: 'l' },
   fuel: { date: 'd', time: 'h', unitId: 'i', gallons: 'n', pricePerGallon: 'n', hourmeter: 'n', leftover: 'n', station: 's', receipt: 's', attachmentIds: 'f', notes: 'l' },
+  expenses: { date: 'd', time: 'h', unitId: 'i', category: EXPENSE_CATS, description: 's', amount: 'n', provider: 's', receipt: 's', obra: 's', attachmentIds: 'f', notes: 'l' },
   hourlogs: { date: 'd', time: 'h', unitId: 'i', value: 'n', note: 's' },
   checklists: { date: 'd', time: 'h', unitId: 'i', hourmeter: 'n', inspector: 's', items: 'c', notes: 'l' },
   incidents: { date: 'd', time: 'h', unitId: 'i', title: 's', description: 'l', severity: ['baja', 'media', 'alta'], status: ['abierta', 'en_mantenimiento', 'cerrada'], checklistId: 'i', photoIds: 'f' },
@@ -128,7 +134,7 @@ export async function recibir(a: Acceso, t: string, row: any, blob?: Blob): Prom
   return r;
 }
 function guardar(a: Acceso, t: string, row: any, blob?: Blob): Promise<Resultado> {
-  return db.transaction('rw', [db.trips, db.clients, db.fuel, db.hourlogs, db.checklists, db.incidents, db.maintenance, db.attachments, db.units, db.plans, db.audit], async () => {
+  return db.transaction('rw', [db.trips, db.clients, db.fuel, db.expenses, db.hourlogs, db.checklists, db.incidents, db.maintenance, db.attachments, db.units, db.plans, db.audit], async () => {
     const campos = CAMPOS[t];
     if (!campos || !row || !ID.test(row.id)) return 'rechazado';
     const prev: any = await db.table(t).get(row.id);
@@ -146,6 +152,7 @@ function guardar(a: Acceso, t: string, row: any, blob?: Blob): Promise<Resultado
       case 'trips': if (!rec.clientId) return 'rechazado'; Object.assign(rec, { trips: Math.max(1, Math.round(rec.trips || 1)), unitPrice: 0, total: 0, payMode: 'credito' }); break;
       case 'clients': if (!rec.name?.trim()) return 'rechazado'; rec.creditDays = 0; break;
       case 'fuel': if (!rec.gallons) return 'rechazado'; rec.total = round2(rec.gallons * (rec.pricePerGallon || 0)); break;
+      case 'expenses': if (!rec.amount) return 'rechazado'; rec.category ??= 'Otros'; rec.description ??= rec.category; break;
       case 'hourlogs': if (!rec.value) return 'rechazado'; rec.source = 'manual'; break;
       case 'maintenance': rec.cost ??= 0; rec.description ??= 'Mantenimiento'; rec.kind ??= 'correctivo'; rec.status ??= 'realizado'; break;
       case 'incidents': rec.title ??= 'Incidencia'; rec.severity ??= 'media'; rec.status ??= 'abierta'; break;

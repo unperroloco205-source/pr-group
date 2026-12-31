@@ -1,0 +1,33 @@
+/* Registrar por voz: botones grandes, sin animaciones pesadas (el celular del chofer es modesto). */
+.mic-fab { position: fixed; z-index: 40; right: 16px; bottom: calc(100px + env(safe-area-inset-bottom)); width: 60px; height: 60px; padding: 0; border-radius: 50%; border: 2px solid var(--gold); background: #1b1d21; color: var(--gold); display: grid; place-items: center; box-shadow: 0 6px 18px #0006; }
+.mic-fab:active { transform: scale(.95); } .mic-fab:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+/* en los formularios sube para no tapar «Guardar» */
+.app:has(.sticky-actions) .mic-fab { bottom: calc(186px + env(safe-area-inset-bottom)); }
+.voz { display: grid; gap: 12px; padding-top: 6px; }
+.voz-mic { display: grid; justify-items: center; gap: 8px; border: 0; background: none; color: var(--ink); padding: 4px; }
+.voz-mic > span { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; background: var(--gold); color: var(--gold-ink); }
+.voz-mic > span { transition: box-shadow .2s; } .voz-mic.oyendo > span { background: #1b1d21; color: var(--gold); box-shadow: 0 0 0 3px var(--gold); }
+@media (prefers-reduced-motion: no-preference) {
+  .voz-mic.oyendo > span { animation: vozlat 1.4s ease-in-out infinite; } @keyframes vozlat { 50% { box-shadow: 0 0 0 3px var(--gold), 0 0 0 12px #ffc21f33; } }
+  .voz-mic.procesando > span { animation: vozpro 1s linear infinite; } @keyframes vozpro { 50% { opacity: .55; } }
+}
+.voz-atajos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.voz-atajos button { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 10px; min-height: 104px; border: 1px solid var(--line); border-radius: 16px; background: var(--soft); color: var(--ink); min-width: 0; }
+.voz-atajos svg { color: var(--gold-t); } .voz-atajos b { font-size: 14px; } .voz-atajos small { color: var(--muted); font-size: 12px; line-height: 1.25; }
+:is(.voz-mic, .voz-atajos button, .rapido-botones button):active { opacity: .75; } :is(.voz-mic, .voz-atajos button, .rapido-botones button):focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.voz textarea { width: 100%; font-size: 18px; min-height: 76px; resize: none; }
+.voz p { margin: 0; } .voz-aviso { padding: 10px 12px; border: 1px solid var(--warn); border-radius: 14px; font-size: 15px; }
+.voz-ok { display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--soft); border: 1.5px solid var(--ok); } .voz-ok small { color: var(--muted); } .voz-ok .btn { margin-top: 8px; min-height: 50px; }
+.voz-falta { display: grid; gap: 10px; } .voz-falta h3 { margin: 0; overflow-wrap: anywhere; } .voz-falta .chips button { min-height: 48px; max-width: 100%; overflow-wrap: anywhere; } .voz-falta .btn { min-height: 48px; }
+.voz-cifra { display: flex; gap: 8px; } .voz-cifra input { flex: 1; min-width: 0; font-size: 20px; }
+.confirm-count { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 650; }
+.confirm-count .stepper { width: 176px; flex: none; } .confirm-count output { display: grid; place-items: center; font-size: 24px; font-weight: 700; min-width: 48px; }
+.tcard footer .btn.more-trip { flex: none; white-space: nowrap; padding: 8px 14px; }
+.voz-pie { gap: 8px; } .voz-pie .btn { min-height: 52px; } .voz-ok .row { gap: 8px; margin-top: 6px; } .voz-ok .row .btn { margin: 0; min-height: 44px; }
+.rapidos { display: grid; gap: 12px; } .chofer .rapidos { margin: 0; } .rapidos h2 { margin: 0; } .rapidos p { margin: 0; }
+.rapidos .chips button { min-height: 44px; max-width: 100%; overflow-wrap: anywhere; } .rapidos .chips select { width: auto; flex: 1 1 130px; min-height: 44px; }
+.rapido-botones { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.rapido-botones button { display: grid; justify-items: center; align-content: center; gap: 1px; min-height: 70px; padding: 8px; border: 0; border-radius: 16px; background: var(--gold); color: var(--gold-ink); min-width: 0; }
+.rapido-botones b { font-family: var(--head); font-size: 25px; line-height: 1.1; } .rapido-botones span { font-size: 13px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rapido-botones .otra { background: var(--soft); color: var(--ink); } .rapido-botones button:disabled { opacity: .5; }
+.boton-ed { display: flex; align-items: flex-end; gap: 8px; } .boton-ed label { display: grid; gap: 2px; min-width: 0; } .boton-ed label:not(.grow) { flex: 0 0 68px; } .boton-ed small { color: var(--muted); } .boton-ed :is(input, select) { width: 100%; min-width: 0; }

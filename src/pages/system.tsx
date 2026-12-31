@@ -331,6 +331,9 @@ export function Help() {
       <h3>Uso diario</h3>
       <ul>
         <li><b>Unidad:</b> arriba eliges HOWO 01, HOWO 02… o “Toda la flota”. Las listas muestran solo esa unidad; cada registro queda ligado a su unidad.</li>
+        <li><b>Por voz:</b> toca el micrófono flotante y di “3 viajes para (cliente)”, “garaje 15 soles” o “se abasteció 30 galones, salió 540”. Los viajes con todos sus datos se guardan directo y los puedes deshacer; los gastos y el combustible muestran antes una tarjeta para confirmar. En Android con Internet la app escucha sola (el audio lo convierte en texto Google); en iPhone, o sin Internet, usa el micrófono del teclado.</li>
+        <li><b>Viajes rápidos:</b> en Inicio elige el cliente y toca +1, +3, +5 o +10. Con “Editar botones” cambias cantidades, clientes y tarifas.</li>
+        <li><b>+1 viaje:</b> en la tarjeta de un viaje registra otro igual. Con − y + eliges cuántos.</li>
         <li><b>Viajes y alquileres:</b> al guardar a crédito se crea la cuenta por cobrar automáticamente; al contado queda cobrada. Un alquiler “en curso” no genera deuda hasta marcarlo finalizado.</li>
         <li><b>Cobranzas:</b> registra abonos (ej.: deuda S/300, abono S/100 → saldo S/200), marca pagado, reprograma, adjunta comprobantes y abre WhatsApp con el mensaje listo. El historial nunca se borra.</li>
         <li><b>Alarmas:</b> 3 días antes, el día y 1, 3, 7 y 15 días después, más intervalos personalizados. Se ven en Inicio, Calendario y Notificaciones. Para alarmas aunque la app esté cerrada, usa “Al calendario”.</li>

@@ -17,9 +17,9 @@ service cloud.firestore {
       // la persona de ese acceso, mientras el dueño no se lo quite
       function entra(a) { return hayUsuario() && acceso(a).uid == request.auth.uid && acceso(a).activo == true; }
       function registra(p, t) {
-        return (t in ['trips', 'clients'] && 'viajes' in p) || (t == 'fuel' && 'combustible' in p) || (t == 'hourlogs' && 'horometro' in p)
+        return (t in ['trips', 'clients'] && 'viajes' in p) || (t == 'fuel' && 'combustible' in p) || (t == 'expenses' && 'misgastos' in p) || (t == 'hourlogs' && 'horometro' in p)
           || (t in ['checklists', 'incidents'] && 'checklist' in p) || (t == 'maintenance' && 'mantenimiento' in p)
-          || (t == 'attachments' && p.hasAny(['combustible', 'checklist', 'mantenimiento']));
+          || (t == 'attachments' && p.hasAny(['combustible', 'misgastos', 'checklist', 'mantenimiento']));
       }
 
       // La cuenta de la empresa lee y escribe todo lo suyo, y nada de otras empresas.
