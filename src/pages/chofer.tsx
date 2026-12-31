@@ -10,17 +10,19 @@ import { confirmSave, useSyncState } from '../ui/registro';
 import { addDays, dtKey, fdt, money, num, round2, today } from '../logic/format';
 import { saveTrips, tripTitle } from '../logic/ops';
 import { alCambiarInstalacion, esAndroid, instalada, instalar, puedeInstalar } from '../logic/instalar';
+import { DIJO } from '../logic/rapido';
 import { jornada, precioSugerido, sinPrecioAun, ultimo } from '../logic/seguimiento';
 import type { Acceso } from '../logic/compartir';
 import { AvisosVigentes } from './avisos';
 import { dayLabel, repeatTrip } from './ops';
+import { ViajesRapidos } from './rapidos';
 
 const saludo = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; };
 
 // ================= CHOFER: INICIO =================
 const REGISTROS: [path: string, label: string, icon: string, perm: any][] = [
   ['combustible/nuevo', 'Combustible', 'fuel', 'combustible'], ['horometro/nuevo', 'Horómetro', 'gauge', 'horometro'],
-  ['checklist/nuevo', 'Checklist', 'check', 'checklist'], ['mantenimiento/nuevo', 'Mantenimiento', 'wrench', 'mantenimiento'],
+  ['mis-gastos/nuevo', 'Gasto', 'receipt', 'misgastos'], ['checklist/nuevo', 'Checklist', 'check', 'checklist'], ['mantenimiento/nuevo', 'Mantenimiento', 'wrench', 'mantenimiento'],
 ];
 
 export function ChoferHome() {
@@ -49,6 +51,7 @@ export function ChoferHome() {
       <span className="ic"><Icon n="repeat" s={24} /></span>
       <span><b>Otro viaje igual</b><small>{[cn(d.last.clientId), tripTitle(d.last), d.last.destination].filter(Boolean).join(' · ')}</small></span>
     </button>}
+    <ViajesRapidos />
     {canWrite('horometro') && !d.lecturas && <button className="ch-hint" data-testid="start-day" onClick={() => go('horometro/nuevo')}><Icon n="gauge" s={22} /><span><b>Empieza tu día</b><small>Anota el horómetro antes de salir</small></span><span className="chev">›</span></button>}
     <div className="ch-grid">{REGISTROS.filter(r => canWrite(r[3])).map(([p, l, i]) => <button key={p} onClick={() => go(p)}><Icon n={i} s={28} /><b>{l}</b></button>)}</div>
     <section className="card ch-day" data-testid="my-day">
@@ -99,15 +102,18 @@ export function EquipoHoy() {
 
 /** Pone el precio a un viaje recibido. Si ese cliente ya tiene uno, basta un toque y confirmar. */
 export function PonerPrecio({ t }: { t: Trip }) {
-  const p = useLiveQuery(() => precioSugerido(t), [t.id, t.clientId, t.material]);
+  const usual = useLiveQuery(() => precioSugerido(t), [t.id, t.clientId, t.material]);
   const cn = useClientName();
-  const total = round2((p || 0) * (t.trips || 1));
+  // el precio que la persona dijo al registrar por voz: solo es un dato, lo decide el dueño
+  const dicho = Number(t.notes?.match(DIJO)?.[1]) || 0;
+  const boton = (p: number, voz: boolean) => { const total = round2(p * (t.trips || 1)); return <button className={voz && usual ? 'btn' : 'btn primary'} data-testid={voz ? 'price-said' : 'price-last'} onClick={() => confirmSave({
+    title: 'Poner precio al viaje', rows: [['Cliente', cn(t.clientId)], ['Viaje', tripTitle(t)], ['Fecha y hora', fdt(t.date, t.time)], ['Precio por viaje', money(p)], ['Total', money(total)]],
+    note: 'Se creará su cuenta por cobrar.', done: 'Precio guardado', run: () => saveTrips({ ...t, unitPrice: p, total }, uid()),
+  })}>Poner {money(p)}{voz ? ', lo que dijo' : ''}</button>; };
   return <div className="actions">
-    {!!p && <button className="btn primary" data-testid="price-last" onClick={() => confirmSave({
-      title: 'Poner precio al viaje', rows: [['Cliente', cn(t.clientId)], ['Viaje', tripTitle(t)], ['Fecha y hora', fdt(t.date, t.time)], ['Precio por viaje', money(p)], ['Total', money(total)]],
-      note: 'Se creará su cuenta por cobrar.', done: 'Precio guardado', run: () => saveTrips({ ...t, unitPrice: p, total }, uid()),
-    })}>Poner {money(p)}</button>}
-    <button className="btn" onClick={() => go('viajes/' + t.id)}>{p ? 'Otro precio' : 'Poner precio'}</button>
+    {!!usual && boton(usual, false)}
+    {!!dicho && dicho !== usual && boton(dicho, true)}
+    <button className="btn" onClick={() => go('viajes/' + t.id)}>{usual || dicho ? 'Otro precio' : 'Poner precio'}</button>
   </div>;
 }
 
@@ -144,11 +150,11 @@ export function AvisoRegistros() {
   const nuevo = useLiveQuery(async () => {
     const quien = new Map((await getSetting<Acceso[]>('accesos', [])).map(a => [a.id, a.nombre]));
     if (!quien.size) return null;
-    const x = await db.audit.orderBy('at').reverse().filter(r => !!r.userId && quien.has(r.userId) && r.action === 'crear' && ['trips', 'fuel', 'incidents', 'maintenance', 'checklists'].includes(r.table)).first();
+    const x = await db.audit.orderBy('at').reverse().filter(r => !!r.userId && quien.has(r.userId) && r.action === 'crear' && ['trips', 'fuel', 'expenses', 'incidents', 'maintenance', 'checklists'].includes(r.table)).first();
     return x ? { at: x.at, quien: quien.get(x.userId!)!, t: x.table } : null;
   }, []);
   const [desde] = useState(() => Date.now());
   useEffect(() => { if (nuevo && nuevo.at > desde) toast(`${nuevo.quien} registró ${QUE[nuevo.t]}`, 'ok', 5000); }, [nuevo?.at, desde]);
   return null;
 }
-const QUE: Record<string, string> = { trips: 'un viaje', fuel: 'combustible', incidents: 'una falla', maintenance: 'un mantenimiento', checklists: 'el checklist' };
+const QUE: Record<string, string> = { trips: 'un viaje', fuel: 'combustible', expenses: 'un gasto', incidents: 'una falla', maintenance: 'un mantenimiento', checklists: 'el checklist' };

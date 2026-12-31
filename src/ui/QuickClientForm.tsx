@@ -15,10 +15,10 @@ const agenda = () => (navigator as any).contacts;
 const hayAgenda = () => 'contacts' in navigator && 'ContactsManager' in window;
 
 /** Alta rápida de un cliente encima del formulario actual: basta el nombre; el tipo se propone solo. Al guardar, queda elegido. */
-export function QuickClientForm({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
+export function QuickClientForm({ onClose, onSaved, name = '' }: { /** nombre ya dicho o escrito */ name?: string; onClose: () => void; onSaved: (id: string) => void }) {
   const clients = useClients();
   const [id] = useState(uid); // un mismo formulario crea un solo cliente, aunque se confirme dos veces
-  const [f, setF] = useState<any>({ name: '' });
+  const [f, setF] = useState<any>({ name });
   const set = (k: string, v: any) => setF((p: any) => ({ ...p, [k]: v }));
   const kind: keyof typeof KIND = f.kind || guessKind(f.name, f.ruc);
   const contacto = async () => {

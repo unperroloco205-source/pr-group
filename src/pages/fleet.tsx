@@ -9,6 +9,7 @@ import { Icon } from '../ui/icons';
 import { CrudForm, known, useObras, useRecent, type Fd } from './crud';
 import { dtKey, fdate, fdt, money, num, nowTime, round2, today } from '../logic/format';
 import { adjustUnit, deleteWithReading, docAlerts, fuelAverage, fuelStats, logHourmeter, planStatus, READING_TABLES, saveWithReading } from '../logic/ops';
+import { EXPENSE_CATS, gastoRepetido } from '../logic/gastos';
 import { unitProfit } from '../logic/reports';
 
 const TILE_ICON: Record<string, string> = { viajes: 'dump', alquileres: 'key', combustible: 'fuel', mantenimiento: 'wrench', horometro: 'gauge', documentos: 'doc', checklist: 'check', incidencias: 'alert', gastos: 'receipt' };
@@ -235,11 +236,10 @@ export function HourForm({ id }: { id?: string }) {
 }
 
 // ================= GASTOS =================
-export const EXPENSE_CATS = ['Repuestos', 'Llantas', 'Lubricantes', 'Peajes', 'Viáticos', 'Sueldos', 'Seguros', 'Impuestos', 'Lavado', 'Préstamo / cuota', 'Administrativo', 'Otros'];
 export function ExpenseList() {
   const un = useUnitName();
-  return <SimpleList table="expenses" title="Gastos" newPath="gastos/nuevo" path="gastos/"
-    top={rows => <p className="muted">{rows.length} gastos · {money(rows.reduce((a: number, r: any) => a + r.amount, 0))}. Combustible y mantenimiento se suman en reportes.</p>}
+  return <SimpleList table="expenses" title={can('gastos') ? 'Gastos' : 'Mis gastos'} newPath={can('gastos') ? 'gastos/nuevo' : 'mis-gastos/nuevo'} path={can('gastos') ? 'gastos/' : 'mis-gastos/'}
+    top={rows => <p className="muted">{rows.length} gastos · {money(rows.reduce((a: number, r: any) => a + r.amount, 0))}.{can('gastos') ? ' Combustible y mantenimiento se suman en reportes.' : ' Son los que anotaste tú.'}</p>}
     render={(r: any) => ({ t: r.description, s: `${fdt(r.date, r.time)} · ${un(r.unitId)} · ${r.category}${r.provider ? ' · ' + r.provider : ''}`, r: <b>{money(r.amount)}</b> })} />;
 }
 export function ExpenseForm({ id }: { id?: string }) {
@@ -250,13 +250,13 @@ export function ExpenseForm({ id }: { id?: string }) {
       { k: 'category', l: 'Categoría', t: 'pick', req: true, o: EXPENSE_CATS },
       { k: 'amount', l: 'Monto (S/)', t: 'chipnum', req: true, o: f => soles(known(same(f), 'amount', 4)) },
       { k: 'description', l: 'Descripción', t: 'chips', wide: true, ph: 'Vacío = el nombre de la categoría', o: f => known(same(f), 'description', 4).filter(x => x !== f.category) },
-      { k: 'unitId', l: 'Unidad', t: 'unitg', req: true, adv: unitAdv(units.length) },
+      { k: 'unitId', l: 'Unidad', t: esMiembro() ? 'unit' : 'unitg', req: true, adv: unitAdv(units.length) },
       { k: 'attachmentIds', l: 'Comprobante', t: 'files' },
       { k: 'date', l: 'Fecha', t: 'date', req: true, adv: true }, { k: 'time', l: 'Hora', t: 'time', adv: true },
       { k: 'provider', l: 'Proveedor', t: 'chips', adv: true, o: f => known(same(f), 'provider') }, { k: 'receipt', l: 'N° comprobante', adv: true }, { k: 'obra', l: 'Obra', t: 'chips', adv: true, o: obras },
       { k: 'notes', l: 'Notas', t: 'textarea', adv: true },
     ]} validate={f => !f.category ? 'Elige la categoría' : !(Number(f.amount) > 0) ? 'Ingresa el monto' : null} summary={when(un)}
-    warn={f => !id && past.some(x => x.date === f.date && x.category === f.category && x.amount === f.amount && x.unitId === f.unitId) ? ['Ya registraste un gasto igual ese día.'] : []}
+    warn={f => id ? [] : gastoRepetido(past, f)}
     onSave={(f, opId) => save('expenses', { ...f, id: f.id || opId, description: f.description?.trim() || f.category })} />;
 }
 

@@ -30,6 +30,7 @@ export const ALL_PERMS: { key: Perm; label: string; finance?: boolean }[] = [
   { key: 'precios', label: 'Ver precios e importes', finance: true },
   { key: 'reportes', label: 'Reportes', finance: true },
   { key: 'combustible', label: 'Combustible' },
+  { key: 'misgastos', label: 'Anotar gastos propios' },
   { key: 'mantenimiento', label: 'Mantenimiento' },
   { key: 'horometro', label: 'Horómetro' },
   { key: 'documentos', label: 'Documentos del vehículo' },
@@ -42,7 +43,7 @@ export const ALL_PERMS: { key: Perm; label: string; finance?: boolean }[] = [
 export const ROLE_DEFAULTS: Record<string, Perm[]> = {
   admin: ALL_PERMS.map(p => p.key),
   socio: ALL_PERMS.map(p => p.key).filter(p => !['usuarios'].includes(p)),
-  operador: ['viajes', 'combustible', 'horometro', 'checklist', 'documentos', 'mantenimiento'],
+  operador: ['viajes', 'combustible', 'misgastos', 'horometro', 'checklist', 'documentos', 'mantenimiento'],
 };
 
 export function can(p: Perm, u: User | null | undefined = current): boolean {
@@ -52,6 +53,8 @@ export function can(p: Perm, u: User | null | undefined = current): boolean {
 }
 /** ¿Puede registrar o cambiar en este módulo? Una persona invitada solo en los de registro; el resto lo mira. */
 export const canWrite = (p: Perm) => can(p) && (!esMiembro() || !!REGISTRA[p]);
+/** Anota gastos quien los administra o quien tiene permiso para anotar los suyos. */
+export const puedeGasto = () => canWrite('gastos') || canWrite('misgastos');
 /** ¿Puede guardar este registro? Una persona invitada solo los suyos, mientras el administrador no los haya cambiado. */
 export function editable(t: DataTable, r?: any): boolean {
   if (!esMiembro()) return true;
@@ -160,7 +163,7 @@ export async function getSetting<T = any>(key: string, def?: T): Promise<T> {
 }
 export async function setSetting(key: string, value: any) {
   await db.settings.put({ key, value, at: Date.now() });
-  if (key === 'company') scheduleSync();
+  if (key === 'company' || key === 'botonesViaje') scheduleSync();
 }
 
 // ---------- adjuntos ----------

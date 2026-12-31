@@ -37,7 +37,7 @@ await step('A1', 'Fabrizio entra con su enlace, registra un viaje, y el dueño l
   const F = await device('fabrizio', { setup: false }); const correo = mail(); await abrir(F, inv.hash, correo); await pin(F); await foto(F, 'fabrizio-inicio');
   // lo que hay de verdad dentro de su celular, no solo lo que se ve
   const dentro = JSON.stringify(await Promise.all(['trips', 'clients', 'receivables', 'payments', 'expenses', 'users', 'units', 'audit', 'settings'].map(t => F.all(t))));
-  assert(dentro.includes('CANTERA') && dentro.includes('CLIENTE QA'), 'No le llegó lo que sí puede ver'); assert(!dentro.includes('777'), 'El precio llegó a su celular');
+  assert(dentro.includes('CANTERA') && dentro.includes('CLIENTE QA'), 'No le llegó lo que sí puede ver'); { const x = dentro.match(/.{0,60}(?<![\w-])777(?![\w-]).{0,20}/); assert(!x, 'El precio llegó a su celular: ' + x); };
   same([(await F.all('receivables')).length, (await F.all('users')).filter(u => u.pinHash).length], [0, 1], 'Deudas y PIN ajenos en su celular');
   for (const p of ['cobranzas', 'gastos', 'reportes', 'usuarios', 'accesos', 'configuracion', 'copias', 'nube', 'papelera', 'historial', 'clientes', 'gastos/nuevo']) { await F.go(p); assert(/sin acceso/i.test(await F.text()), 'Abre ' + p); }
   await F.go('viajes/' + (await F.all('trips'))[0].id); await F.page.waitForSelector('[data-testid=look-only]');

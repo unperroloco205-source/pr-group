@@ -154,7 +154,7 @@ export function Entrar({ inv, onBack }: { inv?: { empresa: string; acceso: strin
 
 export function AccesoQuitado() {
   const [busy, setBusy] = useState(false);
-  const pend = useLiveQuery(async () => { let n = 0; for (const t of ['trips', 'fuel', 'hourlogs', 'checklists', 'incidents', 'maintenance']) n += await db.table(t).where('sync').equals('pendiente').count(); return n; }) || 0;
+  const pend = useLiveQuery(async () => { let n = 0; for (const t of ['trips', 'fuel', 'expenses', 'hourlogs', 'checklists', 'incidents', 'maintenance']) n += await db.table(t).where('sync').equals('pendiente').count(); return n; }) || 0;
   return <Shell><h1>Tu acceso está en pausa</h1><p data-testid="acc-off">El administrador desactivó tu acceso y los datos de la empresa se quitaron de este celular.</p>
     {pend > 0 && <p className="small">Quedaron {pend} registro(s) sin enviar. Se enviarán si vuelve a activarlo.</p>}
     <button className="btn primary block" disabled={busy} onClick={async () => { setBusy(true); await syncNow(); setBusy(false); }}>Revisar de nuevo</button></Shell>;

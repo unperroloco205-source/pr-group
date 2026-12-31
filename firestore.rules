@@ -18,9 +18,9 @@ service cloud.firestore {
       function entra(a) { return hayUsuario() && acceso(a).uid == request.auth.uid && acceso(a).activo == true; }
       function registra(p, t) {
         return t == 'lecturas' // leyó un aviso: no necesita permiso, y la empresa comprueba que sea para esa persona
-          || (t in ['trips', 'clients'] && 'viajes' in p) || (t == 'fuel' && 'combustible' in p) || (t == 'hourlogs' && 'horometro' in p)
+          || (t in ['trips', 'clients'] && 'viajes' in p) || (t == 'fuel' && 'combustible' in p) || (t == 'expenses' && 'misgastos' in p) || (t == 'hourlogs' && 'horometro' in p)
           || (t in ['checklists', 'incidents'] && 'checklist' in p) || (t == 'maintenance' && 'mantenimiento' in p)
-          || (t == 'attachments' && p.hasAny(['combustible', 'checklist', 'mantenimiento']));
+          || (t == 'attachments' && p.hasAny(['combustible', 'misgastos', 'checklist', 'mantenimiento']));
       }
 
       // La cuenta de la empresa lee y escribe todo lo suyo, y nada de otras empresas.

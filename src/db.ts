@@ -26,7 +26,7 @@ export type Role = 'admin' | 'socio' | 'operador';
 export type Perm =
   | 'viajes' | 'alquileres' | 'clientes' | 'cotizaciones' | 'cobranzas' | 'gastos'
   | 'combustible' | 'mantenimiento' | 'horometro' | 'documentos' | 'checklist'
-  | 'reportes' | 'precios' | 'flota' | 'usuarios' | 'config' | 'copias';
+  | /** anotar los gastos que uno mismo paga (garaje, comida…), sin ver los demás */ 'misgastos' | 'reportes' | 'precios' | 'flota' | 'usuarios' | 'config' | 'copias';
 
 export interface User extends Base {
   name: string;
@@ -50,7 +50,7 @@ export interface Unit extends Base {
 export interface Client extends Base {
   kind?: 'persona' | 'empresa'; obra?: string;
   name: string; ruc?: string; whatsapp?: string; phone?: string; email?: string;
-  address?: string; contact?: string; creditDays?: number; notes?: string;
+  address?: string; contact?: string; creditDays?: number; /** tarifa por viaje, en soles */ rate?: number; notes?: string;
 }
 
 export interface Trip extends Base {
