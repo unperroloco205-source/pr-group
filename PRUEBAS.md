@@ -73,4 +73,5 @@ Nota: WhatsApp real no se abre en el entorno de pruebas (sin acceso a wa.me); se
 | Mostrar el estado real de la sincronización | G1, G4, G5, G12 |
 
 - `tests/accesos.mjs`: personas con acceso limitado (A1 a A5): entrar con enlace, registrar, poner precio, quitar el acceso y ataques directos a la nube que deben ser rechazados.
+- A7 y A8: avisos del creador (borrador, prioridad, ventana obligatoria, lectura sin señal, quién leyó, volver a pedir lectura, eliminar, segundo administrador y ataques directos a la nube). Las reglas de lectura están también en `tests/unit/avisos.test.ts`.
 - Falta probar en un iPhone real.

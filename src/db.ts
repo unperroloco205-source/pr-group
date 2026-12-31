@@ -143,6 +143,14 @@ export interface Conflict extends Base {
   /** quedó vigente `cloud`; `mine` es la versión del otro equipo, guardada sin perder nada */
   items: { t: DataTable; id: string; mine: any; cloud: any; keys: string[] }[];
 }
+/** Aviso del creador para las demás personas: lo ven al entrar. Solo él lo escribe (ver creador() en data.ts). */
+export interface Aviso extends Base {
+  title: string; text: string; prioridad: 'normal' | 'importante' | 'urgente';
+  /** personas (accesos o usuarios); vacío = todas */ para: string[]; /** último día en que se muestra; vacío = hasta quitarlo */ hasta?: string;
+  activo: boolean; /** cuándo se publicó (0 = borrador): si cambia, se vuelve a mostrar a quien ya lo había leído */ publicado: number;
+}
+/** Una persona tocó ENTENDIDO en esa publicación del aviso. */
+export interface Lectura extends Base { avisoId: string; publicado: number; persona: string; at: number }
 /** Formulario a medio llenar. Solo en este equipo. */
 export interface Draft { key: string; at: number; userId?: string; opId: string; title: string; path: string; data: any }
 /** Por qué un registro no pudo subir. Solo en este equipo. */
@@ -174,6 +182,8 @@ export class PRDB extends Dexie {
   settings!: Table<Setting, string>;
   seen!: Table<Seen, string>;
   conflicts!: Table<Conflict, string>;
+  avisos!: Table<Aviso, string>;
+  lecturas!: Table<Lectura, string>;
   drafts!: Table<Draft, string>;
   syncerr!: Table<SyncErr, string>;
 
@@ -204,6 +214,7 @@ export class PRDB extends Dexie {
     });
     // solo agrega tablas: no cambia ni recorre los registros que ya existen
     this.version(2).stores({ conflicts: `${b}, group, status`, drafts: 'key, at', syncerr: 'key' });
+    this.version(3).stores({ avisos: b, lecturas: `${b}, avisoId` });
   }
 }
 
@@ -212,7 +223,7 @@ export const db = new PRDB();
 /** Tablas de negocio (sincronizables, con papelera y auditoría). */
 export const DATA_TABLES = [
   'users', 'units', 'clients', 'trips', 'rentals', 'receivables', 'payments', 'quotes', 'fuel',
-  'maintenance', 'plans', 'hourlogs', 'expenses', 'docs', 'attachments', 'checklists', 'incidents', 'conflicts',
+  'maintenance', 'plans', 'hourlogs', 'expenses', 'docs', 'attachments', 'checklists', 'incidents', 'conflicts', 'avisos', 'lecturas',
 ] as const;
 export type DataTable = typeof DATA_TABLES[number];
 
@@ -226,5 +237,5 @@ export const TABLE_LABEL: Record<string, string> = {
   users: 'Usuario', units: 'Unidad', clients: 'Cliente', trips: 'Viaje', rentals: 'Alquiler',
   receivables: 'Cuenta por cobrar', payments: 'Abono', quotes: 'Cotización', fuel: 'Combustible',
   maintenance: 'Mantenimiento', plans: 'Plan preventivo', hourlogs: 'Horómetro', expenses: 'Gasto',
-  docs: 'Documento', attachments: 'Archivo', checklists: 'Checklist', incidents: 'Incidencia', conflicts: 'Cambio por revisar',
+  docs: 'Documento', attachments: 'Archivo', checklists: 'Checklist', incidents: 'Incidencia', conflicts: 'Cambio por revisar', avisos: 'Aviso', lecturas: 'Lectura de aviso',
 };

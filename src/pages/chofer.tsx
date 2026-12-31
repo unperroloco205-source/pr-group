@@ -12,6 +12,7 @@ import { saveTrips, tripTitle } from '../logic/ops';
 import { alCambiarInstalacion, esAndroid, instalada, instalar, puedeInstalar } from '../logic/instalar';
 import { jornada, precioSugerido, sinPrecioAun, ultimo } from '../logic/seguimiento';
 import type { Acceso } from '../logic/compartir';
+import { AvisosVigentes } from './avisos';
 import { dayLabel, repeatTrip } from './ops';
 
 const saludo = () => { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; };
@@ -41,6 +42,7 @@ export function ChoferHome() {
       <div><p>{saludo()}</p><h1>{yo.name.split(' ')[0]}</h1></div>
       {units.length === 1 && u && <div className="ch-unit"><b>{u.code}</b>{u.plate && <span>{u.plate}</span>}</div>}
     </header>
+    <AvisosVigentes />
     <Instalar arriba />
     <PillButton icon="dump" onClick={() => go('viajes/nuevo')}>Registrar viaje</PillButton>
     {d.last && <button className="ch-again" data-testid="repeat-last" onClick={() => repeatTrip(d.last!, { client: cn(d.last!.clientId), unit: un(d.last!.unitId) })}>

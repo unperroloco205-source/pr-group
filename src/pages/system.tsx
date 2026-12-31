@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, DATA_TABLES, TABLE_LABEL, type DataTable, type User } from '../db';
-import { ALL_PERMS, ROLE_DEFAULTS, alive, can, canUnit, getSetting, save, session, setSetting } from '../data';
+import { ALL_PERMS, ROLE_DEFAULTS, alive, can, canUnit, getSetting, save, session, setSetting, esCreador } from '../data';
 import { Badge, Empty, F, Page, Sheet, ask, back, go, toast, useForm, useUnits } from '../ui/kit';
 import { addDays, fdate, fdatetime, money, MONTHS, today } from '../logic/format';
 import { activeAlerts } from '../logic/notify';
@@ -288,8 +288,8 @@ export function Backups({ focus }: { focus?: string } = {}) {
 // ================= PAPELERA =================
 export function Trash() {
   const rows = useLiveQuery(async () => {
-    const out: { t: DataTable; r: any }[] = [];
-    for (const t of DATA_TABLES) if (t !== 'attachments') for (const r of await db.table(t).filter((x: any) => !!x.deletedAt).toArray()) out.push({ t, r });
+    const out: { t: DataTable; r: any }[] = [], creador = await esCreador();
+    for (const t of DATA_TABLES) if (t !== 'attachments' && (t !== 'avisos' || creador)) for (const r of await db.table(t).filter((x: any) => !!x.deletedAt).toArray()) out.push({ t, r });
     // la deuda y el pago automático de un viaje eliminado vuelven con él: no se muestran aparte
     const gone = new Set(out.map(x => x.r.id));
     return out.filter(x => !(x.r.deletedWith && gone.has(x.r.deletedWith))).sort((a, b) => b.r.deletedAt - a.r.deletedAt);

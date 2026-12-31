@@ -11,6 +11,7 @@ import { dtKey, fdate, money, monthName, num, today } from '../logic/format';
 import { repeatTrip, viajesSinPrecio } from './ops';
 import { info, dueAlarms, offsetLabel, STATUS_LABEL } from '../logic/receivables';
 import { docAlerts, maintAlerts } from '../logic/ops';
+import { AvisosInicio, useCreador } from './avisos';
 import { EquipoHoy } from './chofer';
 import { buildReports, loadAll } from '../logic/reports';
 
@@ -110,6 +111,7 @@ export function Dashboard() {
         <button className="stat" onClick={() => go('notificaciones')}><span>Alertas</span><b>{nAlerts}</b><i className={'chip ' + (nAlerts ? 'violet' : 'lime')}>{nAlerts ? 'revisar' : 'todo bien'}</i></button>
       </div>
     </section>
+    <AvisosInicio />
     {canWrite('viajes') && <PillButton icon="dump" onClick={() => go('viajes/nuevo')}>Nuevo viaje</PillButton>}
     {!esMiembro() && can('viajes') && <EquipoHoy />}
     {d.sinPrecio > 0 && <button className="card today-card" onClick={() => go('viajes/sin-precio')} data-testid="sin-precio">
@@ -178,7 +180,7 @@ function CompanyCard() {
     : <div className="company-card" data-testid="company-card"><Letterhead c={c} /></div>;
 }
 
-export const MoreMenu = () => <Menu title="Más" items={[
+export const MoreMenu = () => { const creador = useCreador(); return <Menu title="Más" items={[
   ['asistente', 'Asistente', 'Pregunta por viajes, gastos, deudas…', 'chat'],
   ['viajes', 'Viajes', 'Registro de viajes', 'dump', 'viajes'],
   ['alquileres', 'Alquileres', 'Alquileres de maquinaria', 'key', 'alquileres'],
@@ -191,6 +193,7 @@ export const MoreMenu = () => <Menu title="Más" items={[
   ['nube', 'Sincronización en la nube', 'Tus datos en el celular y la PC', 'backup', 'copias'],
   ...(esMiembro() ? [] : [['seguimiento', 'Seguimiento del chofer', 'Lo que registra cada día, a distancia', 'truck', 'usuarios'] as [string, string, string, string, any]]),
   ['accesos', 'Accesos de otras personas', 'Cada uno entra con su cuenta y ve solo lo que permitas', 'key', 'usuarios'],
+  ...(creador ? [['avisos', 'Avisos del creador', 'Tu equipo los ve al entrar. Solo tú los escribes', 'megaphone'] as [string, string, string, string]] : []),
   ['copias', 'Copias de seguridad', 'Exportar y restaurar', 'backup', 'copias'],
   ['usuarios', 'Usuarios y permisos', 'Administrador, socios y operadores', 'users', 'usuarios'],
   ['configuracion', 'Configuración', 'Empresa, logo, alarmas', 'gear', 'config'],
@@ -199,4 +202,4 @@ export const MoreMenu = () => <Menu title="Más" items={[
   ['ayuda', 'Manual de uso', 'Cómo instalar y usar', 'help'],
   ...(esMiembro() ? [['mi-acceso', 'Mi acceso', 'Tu cuenta y qué puedes hacer', 'user'] as [string, string, string, string]] : []),
   ['salir', 'Bloquear / cambiar usuario', 'Pide PIN para volver a entrar', 'lock'],
-]}><CompanyCard /></Menu>;
+]}><CompanyCard /></Menu>; };
